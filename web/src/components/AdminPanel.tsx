@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Star,
   Trash2,
+  UtensilsCrossed,
   Volume2,
   VolumeX,
   X
@@ -45,6 +46,7 @@ import {
   unlockAudioAlert
 } from '../utils/soundAlert';
 import { formatMoney } from '../utils/whatsapp';
+import { ImageUploadField } from './ImageUploadField';
 import { OrderDetailModal } from './OrderDetailModal';
 import { OrderTicketModal } from './OrderTicketModal';
 import { SalesAnalyticsPanel } from './SalesAnalyticsPanel';
@@ -805,9 +807,24 @@ export function AdminPanel({
             <div className="dishes-grid">
               {products.map((p) => (
                 <div key={p.id} className="dish-card">
+                  <div
+                    className="dish-media"
+                    onClick={() => setEditingProduct(p)}
+                    title="Editar plato y foto"
+                  >
+                    {p.image ? (
+                      <img src={p.image} alt={p.name} loading="lazy" />
+                    ) : (
+                      <div className="dish-placeholder">
+                        <UtensilsCrossed size={24} />
+                      </div>
+                    )}
+                  </div>
                   <div className="dish-body">
                     <div>
-                      <h3 className="dish-title">{p.name}</h3>
+                      <h3 className="dish-title" onClick={() => setEditingProduct(p)}>
+                        {p.name}
+                      </h3>
                       <p className="dish-desc">{p.description}</p>
                       <strong className="dish-price">
                         {formatMoney(p.price, settings.currency)}
@@ -925,16 +942,14 @@ export function AdminPanel({
                         }
                       />
                     </div>
-                    <div className="field">
-                      <label>URL de imagen</label>
-                      <input
-                        value={editingProduct.image}
-                        onChange={(e) =>
-                          setEditingProduct({ ...editingProduct, image: e.target.value })
-                        }
-                        placeholder="https://..."
-                      />
-                    </div>
+                    <ImageUploadField
+                      label="Foto del plato"
+                      inputId="product-image-url"
+                      value={editingProduct.image}
+                      onChange={(nextImage) =>
+                        setEditingProduct({ ...editingProduct, image: nextImage })
+                      }
+                    />
                     <div className="field">
                       <label>Descripción</label>
                       <textarea
@@ -1119,6 +1134,12 @@ export function AdminPanel({
                   }
                 />
               </div>
+              <ImageUploadField
+                label="Foto del menú del día"
+                inputId="daily-menu-image-url"
+                value={dailyForm.image}
+                onChange={(nextImage) => setDailyForm({ ...dailyForm, image: nextImage })}
+              />
               <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
                 {dailyMenus[0] && (
                   <button

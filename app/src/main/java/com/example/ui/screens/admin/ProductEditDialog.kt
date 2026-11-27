@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.models.Category
 import com.example.data.models.Product
+import com.example.ui.components.ImageUploadField
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.CreamBackground
 import com.example.ui.theme.CreamSurface
@@ -236,21 +237,11 @@ fun ProductEditDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Image URL
-                OutlinedTextField(
+                // Photo Upload / URL
+                ImageUploadField(
+                    label = "Foto del plato",
                     value = image,
-                    onValueChange = { image = it },
-                    label = { Text("URL de imagen") },
-                    placeholder = { Text("https://images.unsplash.com/...") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = GoldAccent,
-                        unfocusedBorderColor = CardBorder,
-                        focusedContainerColor = CreamBackground,
-                        unfocusedContainerColor = CreamBackground
-                    ),
-                    singleLine = true
+                    onValueChange = { image = it }
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))

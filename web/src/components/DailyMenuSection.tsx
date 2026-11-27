@@ -31,6 +31,20 @@ export function DailyMenuSection({ dailyMenus, settings }: DailyMenuSectionProps
 
         <div className="daily-card">
           <div>
+            {menu.image && (
+              <img
+                src={menu.image}
+                alt={menu.name}
+                style={{
+                  width: '100%',
+                  height: '180px',
+                  objectFit: 'cover',
+                  borderRadius: '14px',
+                  marginBottom: '14px',
+                  border: '1px solid rgba(255, 255, 255, 0.16)'
+                }}
+              />
+            )}
             <span
               style={{
                 color: '#c8a24a',

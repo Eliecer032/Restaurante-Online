@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.models.DailyMenu
 import com.example.data.models.DefaultData
+import com.example.ui.components.ImageUploadField
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.CreamBackground
 import com.example.ui.theme.CreamSurface
@@ -267,6 +268,14 @@ fun DailyMenuEditDialog(
                         unfocusedContainerColor = CreamBackground
                     ),
                     singleLine = true
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                ImageUploadField(
+                    label = "Foto del menú del día",
+                    value = image,
+                    onValueChange = { image = it }
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))

@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.Coil
+import coil.ImageLoader
 import com.example.data.models.Category
 import com.example.data.models.DailyMenu
 import com.example.data.models.Order
@@ -40,6 +42,7 @@ import com.example.ui.theme.*
 import com.example.ui.viewmodels.AdminSection
 import com.example.ui.viewmodels.MenuViewModel
 import com.example.ui.viewmodels.RestaurantViewModel
+import com.example.util.DataUriCoilMapper
 import com.example.util.SoundHelper
 import com.example.util.WhatsAppHelper
 import kotlinx.coroutines.flow.collectLatest
@@ -61,6 +64,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        Coil.setImageLoader {
+            ImageLoader.Builder(applicationContext)
+                .components {
+                    add(DataUriCoilMapper())
+                }
+                .crossfade(true)
+                .build()
+        }
 
         setContent {
             MyApplicationTheme {
