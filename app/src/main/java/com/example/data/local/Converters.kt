@@ -3,6 +3,7 @@ package com.example.data.local
 import androidx.room.TypeConverter
 import com.example.data.models.OrderItem
 import com.example.data.models.OrderStatus
+import com.example.data.models.OrderStatusChange
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -37,6 +38,38 @@ class RestaurantTypeConverters {
                         name = obj.optString("name"),
                         price = obj.optDouble("price", 0.0),
                         quantity = obj.optInt("quantity", 1)
+                    )
+                )
+            }
+        } catch (_: Exception) {}
+        return list
+    }
+
+    @TypeConverter
+    fun fromOrderStatusHistoryList(history: List<OrderStatusChange>?): String {
+        if (history.isNullOrEmpty()) return "[]"
+        val array = JSONArray()
+        for (entry in history) {
+            val obj = JSONObject()
+            obj.put("status", entry.status.name)
+            obj.put("changedAt", entry.changedAt)
+            array.put(obj)
+        }
+        return array.toString()
+    }
+
+    @TypeConverter
+    fun toOrderStatusHistoryList(jsonStr: String?): List<OrderStatusChange> {
+        if (jsonStr.isNullOrBlank()) return emptyList()
+        val list = mutableListOf<OrderStatusChange>()
+        try {
+            val array = JSONArray(jsonStr)
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                list.add(
+                    OrderStatusChange(
+                        status = OrderStatus.fromString(obj.optString("status", "PENDIENTE")),
+                        changedAt = obj.optLong("changedAt", System.currentTimeMillis())
                     )
                 )
             }

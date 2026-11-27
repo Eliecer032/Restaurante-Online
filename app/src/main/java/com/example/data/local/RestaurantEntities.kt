@@ -7,6 +7,7 @@ import com.example.data.models.DailyMenu
 import com.example.data.models.Order
 import com.example.data.models.OrderItem
 import com.example.data.models.OrderStatus
+import com.example.data.models.OrderStatusChange
 import com.example.data.models.Product
 import com.example.data.models.RestaurantSettings
 
@@ -122,7 +123,8 @@ data class OrderEntity(
     val deliveryCost: Double,
     val total: Double,
     val status: OrderStatus,
-    val createdAt: Long
+    val createdAt: Long,
+    val statusHistory: List<OrderStatusChange> = emptyList()
 ) {
     fun toDomain() = Order(
         id = id,
@@ -138,7 +140,8 @@ data class OrderEntity(
         deliveryCost = deliveryCost,
         total = total,
         status = status,
-        createdAt = createdAt
+        createdAt = createdAt,
+        statusHistory = statusHistory
     )
     companion object {
         fun fromDomain(o: Order) = OrderEntity(
@@ -155,7 +158,8 @@ data class OrderEntity(
             deliveryCost = o.deliveryCost,
             total = o.total,
             status = o.status,
-            createdAt = o.createdAt
+            createdAt = o.createdAt,
+            statusHistory = o.statusHistory
         )
     }
 }

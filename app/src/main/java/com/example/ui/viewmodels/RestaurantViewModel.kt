@@ -16,6 +16,7 @@ import com.example.data.models.Product
 import com.example.data.models.RestaurantSettings
 import com.example.data.repository.RestaurantRepository
 import com.example.util.SoundHelper
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class AdminSection(val title: String) {
@@ -110,6 +112,18 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
     private val _soundEnabled = MutableStateFlow(true)
     val soundEnabled: StateFlow<Boolean> = _soundEnabled.asStateFlow()
 
+    private val _autoRefreshOrdersEnabled = MutableStateFlow(true)
+    val autoRefreshOrdersEnabled: StateFlow<Boolean> = _autoRefreshOrdersEnabled.asStateFlow()
+
+    private val _isRefreshingOrders = MutableStateFlow(false)
+    val isRefreshingOrders: StateFlow<Boolean> = _isRefreshingOrders.asStateFlow()
+
+    private val _lastOrdersSyncedAt = MutableStateFlow(System.currentTimeMillis())
+    val lastOrdersSyncedAt: StateFlow<Long> = _lastOrdersSyncedAt.asStateFlow()
+
+    private val _secondsUntilOrdersRefresh = MutableStateFlow(60)
+    val secondsUntilOrdersRefresh: StateFlow<Int> = _secondsUntilOrdersRefresh.asStateFlow()
+
     // UI Snackbars/Toast messages
     private val _toastEvent = MutableSharedFlow<String>()
     val toastEvent: SharedFlow<String> = _toastEvent.asSharedFlow()
@@ -121,6 +135,7 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
     init {
         viewModelScope.launch {
             orders.collect { orderList ->
+                _lastOrdersSyncedAt.value = System.currentTimeMillis()
                 if (!initialSyncDone) {
                     orderList.forEach { notifiedOrderIds.add(it.id) }
                     initialSyncDone = true
@@ -134,6 +149,21 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
                         }
                         val first = newPending.first()
                         _toastEvent.emit("🔔 Nuevo pedido #${first.code} · ${first.customer}")
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            while (isActive) {
+                delay(1000L)
+                if (_isAdmin.value && _autoRefreshOrdersEnabled.value && !_isRefreshingOrders.value) {
+                    val next = _secondsUntilOrdersRefresh.value - 1
+                    if (next <= 0) {
+                        _secondsUntilOrdersRefresh.value = 60
+                        refreshOrdersNow(manual = false)
+                    } else {
+                        _secondsUntilOrdersRefresh.value = next
                     }
                 }
             }
@@ -152,6 +182,29 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             repository.refreshFromFirestore()
         }
+    }
+
+    fun refreshOrdersNow(manual: Boolean = true) {
+        if (_isRefreshingOrders.value) return
+        viewModelScope.launch {
+            _isRefreshingOrders.value = true
+            try {
+                repository.refreshFromFirestore()
+                _lastOrdersSyncedAt.value = System.currentTimeMillis()
+                _secondsUntilOrdersRefresh.value = 60
+                if (manual) {
+                    _toastEvent.emit("Pedidos actualizados")
+                }
+            } finally {
+                _isRefreshingOrders.value = false
+            }
+        }
+    }
+
+    fun toggleAutoRefreshOrders() {
+        val next = !_autoRefreshOrdersEnabled.value
+        _autoRefreshOrdersEnabled.value = next
+        _secondsUntilOrdersRefresh.value = 60
     }
 
     fun setSearchQuery(query: String) {

@@ -14,7 +14,7 @@ import androidx.room.TypeConverters
         OrderEntity::class,
         SettingsEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(RestaurantTypeConverters::class)

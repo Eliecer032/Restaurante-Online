@@ -1,0 +1,111 @@
+export interface Category {
+  id: string;
+  name: string;
+  order: number;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  categoryId: string;
+  price: number;
+  description: string;
+  ingredients: string;
+  image: string;
+  active: boolean;
+  featured: boolean;
+}
+
+export interface DailyMenu {
+  id: string;
+  date: string;
+  name: string;
+  image: string;
+  sopa: string;
+  principio: string;
+  proteina: string;
+  acompanamientos: string;
+  ensalada: string;
+  bebida: string;
+  price: number;
+  available: boolean;
+}
+
+export interface CartItem {
+  product: Product;
+  quantity: number;
+}
+
+export type OrderStatus =
+  | 'PENDIENTE'
+  | 'CONFIRMADO'
+  | 'PREPARACION'
+  | 'CAMINO'
+  | 'ENTREGADO'
+  | 'CANCELADO';
+
+export const ORDER_STATUS_META: Record<OrderStatus, { label: string; badgeClass: string }> = {
+  PENDIENTE: { label: 'Pendiente', badgeClass: 'status-pending' },
+  CONFIRMADO: { label: 'Confirmado', badgeClass: 'status-confirmed' },
+  PREPARACION: { label: 'En preparación', badgeClass: 'status-preparing' },
+  CAMINO: { label: 'En camino', badgeClass: 'status-shipping' },
+  ENTREGADO: { label: 'Entregado', badgeClass: 'status-delivered' },
+  CANCELADO: { label: 'Cancelado', badgeClass: 'status-cancelled' }
+};
+
+export interface OrderStatusChange {
+  status: OrderStatus;
+  changedAt: number;
+}
+
+export interface OrderItem {
+  id: string;
+  name: string;
+  price: number;
+  quantity: number;
+}
+
+export interface Order {
+  id: string;
+  code: string;
+  customer: string;
+  phone: string;
+  deliveryType: 'domicilio' | 'recoger';
+  address: string;
+  paymentMethod: string;
+  notes: string;
+  items: OrderItem[];
+  subtotal: number;
+  deliveryCost: number;
+  total: number;
+  status: OrderStatus;
+  createdAt: number;
+  statusHistory?: OrderStatusChange[];
+}
+
+export interface RestaurantSettings {
+  name: string;
+  tagline: string;
+  description: string;
+  logo: string;
+  heroImage: string;
+  aboutImage: string;
+  phone: string;
+  whatsapp: string;
+  address: string;
+  hours: string;
+  email: string;
+  deliveryCost: number;
+  currency: string;
+  payments: string[];
+  instagram: string;
+  facebook: string;
+  tiktok: string;
+  adminPin: string;
+}
+
+export interface FirestoreSyncState {
+  isLoading: boolean;
+  isSyncedFromCloud: boolean;
+  errorMessage: string | null;
+}

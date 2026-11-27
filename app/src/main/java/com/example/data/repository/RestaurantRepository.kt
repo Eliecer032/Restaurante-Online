@@ -17,6 +17,7 @@ import com.example.data.models.FirestoreSyncState
 import com.example.data.models.Order
 import com.example.data.models.OrderItem
 import com.example.data.models.OrderStatus
+import com.example.data.models.OrderStatusChange
 import com.example.data.models.Product
 import com.example.data.models.RestaurantSettings
 import com.google.firebase.firestore.FirebaseFirestore
@@ -299,6 +300,25 @@ class RestaurantRepository(
                             } else null
                         }
 
+                        val historyRaw = doc.get("statusHistory") as? List<*> ?: emptyList<Any>()
+                        val statusHistory = historyRaw.mapNotNull { hMap ->
+                            if (hMap is Map<*, *>) {
+                                OrderStatusChange(
+                                    status = OrderStatus.fromString(hMap["status"]?.toString() ?: "PENDIENTE"),
+                                    changedAt = (hMap["changedAt"] as? Number)?.toLong() ?: createdAt
+                                )
+                            } else null
+                        }.ifEmpty {
+                            if (status == OrderStatus.PENDIENTE) {
+                                listOf(OrderStatusChange(OrderStatus.PENDIENTE, createdAt))
+                            } else {
+                                listOf(
+                                    OrderStatusChange(OrderStatus.PENDIENTE, createdAt),
+                                    OrderStatusChange(status, createdAt)
+                                )
+                            }
+                        }
+
                         Order(
                             id = id,
                             code = code,
@@ -313,7 +333,8 @@ class RestaurantRepository(
                             deliveryCost = deliveryCost,
                             total = total,
                             status = status,
-                            createdAt = createdAt
+                            createdAt = createdAt,
+                            statusHistory = statusHistory
                         )
                     }
                     CoroutineScope(Dispatchers.IO).launch {
@@ -455,6 +476,7 @@ class RestaurantRepository(
         val randomSuffix = (1000..9999).random()
         val code = String.format("%04d", randomSuffix)
 
+        val now = System.currentTimeMillis()
         val order = Order(
             id = orderId,
             code = code,
@@ -476,7 +498,8 @@ class RestaurantRepository(
             deliveryCost = effectiveDelivery,
             total = total,
             status = OrderStatus.PENDIENTE,
-            createdAt = System.currentTimeMillis()
+            createdAt = now,
+            statusHistory = listOf(OrderStatusChange(OrderStatus.PENDIENTE, now))
         )
 
         dao.insertOrder(OrderEntity.fromDomain(order))
@@ -486,14 +509,40 @@ class RestaurantRepository(
     }
 
     suspend fun saveOrderDirect(order: Order) = withContext(Dispatchers.IO) {
-        dao.insertOrder(OrderEntity.fromDomain(order))
-        pushOrderToFirestore(order)
+        val normalized = if (order.statusHistory.isEmpty()) {
+            order.copy(statusHistory = order.effectiveStatusHistory())
+        } else {
+            order
+        }
+        dao.insertOrder(OrderEntity.fromDomain(normalized))
+        pushOrderToFirestore(normalized)
     }
 
     suspend fun updateOrderStatus(orderId: String, newStatus: OrderStatus) = withContext(Dispatchers.IO) {
-        dao.updateOrderStatus(orderId, newStatus.name)
+        val existing = dao.getOrderById(orderId)?.toDomain()
+        val now = System.currentTimeMillis()
+        val nextHistory = if (existing != null) {
+            val base = existing.effectiveStatusHistory()
+            if (base.lastOrNull()?.status == newStatus) {
+                base
+            } else {
+                base + OrderStatusChange(newStatus, now)
+            }
+        } else {
+            listOf(OrderStatusChange(newStatus, now))
+        }
+
+        dao.updateOrderStatusAndHistory(orderId, newStatus.name, nextHistory)
         try {
-            firestore?.collection("orders")?.document(orderId)?.update("status", newStatus.name)?.await()
+            val historyPayload = nextHistory.map {
+                mapOf("status" to it.status.name, "changedAt" to it.changedAt)
+            }
+            firestore?.collection("orders")?.document(orderId)?.update(
+                mapOf(
+                    "status" to newStatus.name,
+                    "statusHistory" to historyPayload
+                )
+            )?.await()
         } catch (e: Exception) {
             Log.w(TAG, "Failed to update order status in cloud: ${e.message}")
         }
@@ -683,6 +732,12 @@ class RestaurantRepository(
                     "quantity" to it.quantity
                 )
             }
+            val historyPayload = order.effectiveStatusHistory().map {
+                mapOf(
+                    "status" to it.status.name,
+                    "changedAt" to it.changedAt
+                )
+            }
             val map = mapOf(
                 "id" to order.id,
                 "code" to order.code,
@@ -697,7 +752,8 @@ class RestaurantRepository(
                 "deliveryCost" to order.deliveryCost,
                 "total" to order.total,
                 "status" to order.status.name,
-                "createdAt" to order.createdAt
+                "createdAt" to order.createdAt,
+                "statusHistory" to historyPayload
             )
             fs.collection("orders").document(order.id).set(map).await()
         } catch (e: Exception) {

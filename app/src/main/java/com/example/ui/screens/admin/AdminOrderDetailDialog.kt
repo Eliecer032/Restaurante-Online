@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -33,7 +34,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.models.Order
 import com.example.data.models.OrderStatus
+import com.example.data.models.RestaurantSettings
 import com.example.ui.components.OrderStatusBadge
+import com.example.ui.components.OrderStatusTimeline
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.CreamBackground
 import com.example.ui.theme.CreamSurface
@@ -42,6 +45,7 @@ import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.InkText
 import com.example.ui.theme.MutedText
+import com.example.util.OrderTicketPrinter
 import com.example.util.WhatsAppHelper
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -52,9 +56,11 @@ import java.util.Locale
 fun AdminOrderDetailDialog(
     order: Order,
     currency: String,
+    settings: RestaurantSettings = RestaurantSettings(),
     onDismiss: () -> Unit,
     onStatusChange: (OrderStatus) -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onPrintTicket: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var statusDropdownExpanded by remember { mutableStateOf(false) }
@@ -144,6 +150,11 @@ fun AdminOrderDetailDialog(
                         Text(text = "Notas: ${order.notes}", fontSize = 11.sp, color = InkText, fontWeight = FontWeight.Medium)
                     }
                 }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Visual status history timeline
+                OrderStatusTimeline(order = order)
 
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -252,7 +263,8 @@ fun AdminOrderDetailDialog(
 
                     Button(
                         onClick = {
-                            val msg = "Hola ${order.customer}, te escribimos de Restaurante Online respecto a tu pedido #${order.code}."
+                            val restaurantName = settings.name.ifBlank { "Restaurante Online" }
+                            val msg = "Hola ${order.customer}, te escribimos de $restaurantName respecto a tu pedido #${order.code}."
                             WhatsAppHelper.openWhatsApp(context, WhatsAppHelper.cleanPhone(order.phone), msg)
                         },
                         modifier = Modifier.weight(1f),
@@ -274,8 +286,32 @@ fun AdminOrderDetailDialog(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(999.dp)
                     ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Share, contentDescription = "Compartir", modifier = Modifier.size(16.dp))
                     }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = {
+                        if (onPrintTicket != null) {
+                            onPrintTicket()
+                        } else {
+                            OrderTicketPrinter.printOrderTicket(context, order, settings)
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_print_ticket_button"),
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GoldAccent,
+                        contentColor = Color(0xFF241B06)
+                    )
+                ) {
+                    Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Imprimir ticket del pedido", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))

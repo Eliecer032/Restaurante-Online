@@ -18,22 +18,32 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,24 +71,45 @@ import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.InkText
 import com.example.ui.theme.MutedText
 import com.example.ui.theme.OkGreen
+import com.example.util.OrderDateFilter
+import com.example.util.OrderDatePreset
 import com.example.util.WhatsAppHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminOrdersScreen(
     orders: List<Order>,
     currency: String,
     onStatusChange: (orderId: String, newStatus: OrderStatus) -> Unit,
     onClickOrder: (Order) -> Unit,
+    onPrintOrder: (Order) -> Unit = {},
+    autoRefreshEnabled: Boolean = true,
+    isRefreshingOrders: Boolean = false,
+    secondsUntilRefresh: Int = 60,
+    lastOrdersSyncedAt: Long = System.currentTimeMillis(),
+    hasSyncError: Boolean = false,
+    onToggleAutoRefresh: () -> Unit = {},
+    onManualRefresh: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedFilter by remember { mutableStateOf<OrderStatus?>(null) }
-    val filteredOrders = if (selectedFilter == null) {
-        orders
-    } else {
-        orders.filter { it.status == selectedFilter }
+    var selectedDatePreset by remember { mutableStateOf(OrderDatePreset.ALL) }
+    var startDateMillis by remember { mutableStateOf<Long?>(null) }
+    var endDateMillis by remember { mutableStateOf<Long?>(null) }
+    var showDateRangeDialog by remember { mutableStateOf(false) }
+
+    val dateFilteredOrders = remember(orders, startDateMillis, endDateMillis) {
+        OrderDateFilter.filterOrdersByDateRange(orders, startDateMillis, endDateMillis)
+    }
+    val filteredOrders = remember(dateFilteredOrders, selectedFilter) {
+        if (selectedFilter == null) {
+            dateFilteredOrders
+        } else {
+            dateFilteredOrders.filter { it.status == selectedFilter }
+        }
     }
 
     Column(
@@ -109,9 +140,234 @@ fun AdminOrdersScreen(
                     color = MutedText
                 )
             }
+
+            if (filteredOrders.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = { onPrintOrder(filteredOrders.first()) },
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("admin_orders_print_header_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Print,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = EmeraldPrimary
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Ticket", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = EmeraldPrimary)
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        // Live sync & 60s auto-refresh status bar
+        val syncTimeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+        val statusDotColor = when {
+            isRefreshingOrders -> GoldAccent
+            hasSyncError -> DangerRed
+            autoRefreshEnabled -> OkGreen
+            else -> MutedText
+        }
+        val statusText = when {
+            isRefreshingOrders -> "Actualizando pedidos..."
+            hasSyncError -> "Error de sincronización"
+            autoRefreshEnabled -> "Auto-refresco 60s · próx. en ${secondsUntilRefresh}s"
+            else -> "Auto-refresco pausado"
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(CreamSurface)
+                .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("admin_orders_live_status_card"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(statusDotColor)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = statusText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkText
+                    )
+                    Text(
+                        text = "Última act.: ${syncTimeFormat.format(Date(lastOrdersSyncedAt))}",
+                        fontSize = 10.sp,
+                        color = MutedText
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FilterChip(
+                    selected = autoRefreshEnabled,
+                    onClick = onToggleAutoRefresh,
+                    label = { Text("Auto 60s", fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = EmeraldPrimary,
+                        selectedLabelColor = Color.White,
+                        containerColor = CreamBackground,
+                        labelColor = InkText
+                    ),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.testTag("admin_orders_auto_refresh_toggle")
+                )
+                IconButton(
+                    onClick = onManualRefresh,
+                    enabled = !isRefreshingOrders,
+                    modifier = Modifier.testTag("admin_orders_manual_refresh_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Actualizar pedidos ahora",
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Date Range Filter Row
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_orders_date_filter_row")
+        ) {
+            items(
+                listOf(
+                    OrderDatePreset.ALL,
+                    OrderDatePreset.TODAY,
+                    OrderDatePreset.LAST_7_DAYS,
+                    OrderDatePreset.THIS_MONTH
+                )
+            ) { preset ->
+                val isSelected = selectedDatePreset == preset
+                FilterChip(
+                    selected = isSelected,
+                    onClick = {
+                        selectedDatePreset = preset
+                        val (start, end) = OrderDateFilter.presetRange(preset)
+                        startDateMillis = start
+                        endDateMillis = end
+                    },
+                    label = {
+                        Text(
+                            text = preset.label,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = GoldAccent,
+                        selectedLabelColor = Color(0xFF241B06),
+                        containerColor = CreamSurface,
+                        labelColor = InkText
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isSelected,
+                        borderColor = if (isSelected) GoldAccent else CardBorder,
+                        borderWidth = 1.dp
+                    ),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.testTag("admin_orders_date_preset_${preset.name.lowercase()}")
+                )
+            }
+
+            item {
+                val isCustom = selectedDatePreset == OrderDatePreset.CUSTOM
+                FilterChip(
+                    selected = isCustom,
+                    onClick = { showDateRangeDialog = true },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.DateRange,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (isCustom) {
+                                OrderDateFilter.formatRangeLabel(startDateMillis, endDateMillis)
+                            } else {
+                                "Elegir fechas"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = if (isCustom) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = GoldAccent,
+                        selectedLabelColor = Color(0xFF241B06),
+                        containerColor = CreamSurface,
+                        labelColor = InkText
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isCustom,
+                        borderColor = if (isCustom) GoldAccent else CardBorder,
+                        borderWidth = 1.dp
+                    ),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.testTag("admin_orders_date_custom_button")
+                )
+            }
+        }
+
+        if (startDateMillis != null || endDateMillis != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Periodo: ${OrderDateFilter.formatRangeLabel(startDateMillis, endDateMillis)}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EmeraldPrimary,
+                    modifier = Modifier.testTag("admin_orders_active_date_label")
+                )
+                TextButton(
+                    onClick = {
+                        selectedDatePreset = OrderDatePreset.ALL
+                        startDateMillis = null
+                        endDateMillis = null
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.testTag("admin_orders_clear_date_button")
+                ) {
+                    Text("Limpiar", fontSize = 11.sp, color = DangerRed)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
 
         // Status Filter Chips
         LazyRow(
@@ -123,7 +379,7 @@ fun AdminOrdersScreen(
                 FilterChip(
                     selected = isSelected,
                     onClick = { selectedFilter = null },
-                    label = { Text("Todos (${orders.size})", fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
+                    label = { Text("Todos (${dateFilteredOrders.size})", fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = EmeraldPrimary,
                         selectedLabelColor = Color.White,
@@ -141,7 +397,7 @@ fun AdminOrdersScreen(
             }
 
             items(OrderStatus.entries.toTypedArray()) { st ->
-                val count = orders.count { it.status == st }
+                val count = dateFilteredOrders.count { it.status == st }
                 val isSelected = selectedFilter == st
                 FilterChip(
                     selected = isSelected,
@@ -200,11 +456,58 @@ fun AdminOrdersScreen(
                         order = order,
                         currency = currency,
                         onClick = { onClickOrder(order) },
+                        onPrint = { onPrintOrder(order) },
                         onQuickConfirm = { onStatusChange(order.id, OrderStatus.CONFIRMADO) },
                         onQuickCancel = { onStatusChange(order.id, OrderStatus.CANCELADO) }
                     )
                 }
             }
+        }
+    }
+
+    if (showDateRangeDialog) {
+        val dateRangePickerState = rememberDateRangePickerState()
+        DatePickerDialog(
+            onDismissRequest = { showDateRangeDialog = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val pickedStart = dateRangePickerState.selectedStartDateMillis
+                        val pickedEnd = dateRangePickerState.selectedEndDateMillis ?: pickedStart
+                        if (pickedStart != null) {
+                            startDateMillis = OrderDateFilter.utcPickerMillisToLocalDayBounds(
+                                pickedStart,
+                                endOfDay = false
+                            )
+                            endDateMillis = pickedEnd?.let {
+                                OrderDateFilter.utcPickerMillisToLocalDayBounds(it, endOfDay = true)
+                            }
+                            selectedDatePreset = OrderDatePreset.CUSTOM
+                        }
+                        showDateRangeDialog = false
+                    }
+                ) {
+                    Text("Aplicar", color = EmeraldPrimary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDateRangeDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        ) {
+            DateRangePicker(
+                state = dateRangePickerState,
+                title = {
+                    Text(
+                        text = "Selecciona rango de fechas",
+                        modifier = Modifier.padding(start = 20.dp, top = 16.dp),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                showModeToggle = false,
+                modifier = Modifier.height(460.dp)
+            )
         }
     }
 }
@@ -214,6 +517,7 @@ fun AdminOrderCard(
     order: Order,
     currency: String,
     onClick: () -> Unit,
+    onPrint: () -> Unit,
     onQuickConfirm: () -> Unit,
     onQuickCancel: () -> Unit
 ) {
@@ -303,7 +607,22 @@ fun AdminOrderCard(
                     fontFamily = FontFamily.Serif
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onPrint,
+                        modifier = Modifier.testTag("admin_order_print_${order.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Print,
+                            contentDescription = "Imprimir ticket del pedido #${order.code}",
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
                     if (order.status == OrderStatus.PENDIENTE) {
                         OutlinedButton(
                             onClick = onQuickCancel,

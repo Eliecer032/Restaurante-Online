@@ -1,0 +1,87 @@
+import { MessageCircle } from 'lucide-react';
+import type { DailyMenu, RestaurantSettings } from '../types/models';
+import { buildDailyMenuMessage, formatMoney, openWhatsApp } from '../utils/whatsapp';
+
+interface DailyMenuSectionProps {
+  dailyMenus: DailyMenu[];
+  settings: RestaurantSettings;
+}
+
+export function DailyMenuSection({ dailyMenus, settings }: DailyMenuSectionProps) {
+  const menu = dailyMenus[0];
+  if (!menu) return null;
+
+  const courses = [
+    { label: '🍲 Sopa', value: menu.sopa },
+    { label: '🍚 Principio', value: menu.principio },
+    { label: '🥩 Proteína', value: menu.proteina },
+    { label: '🍟 Acompaña', value: menu.acompanamientos },
+    { label: '🥗 Ensalada', value: menu.ensalada },
+    { label: '🥤 Bebida', value: menu.bebida }
+  ].filter((c) => c.value.trim().length > 0);
+
+  return (
+    <section id="menu-dia" className="section">
+      <div className="container">
+        <div className="section-header">
+          <span className="eyebrow">Todos los días</span>
+          <h2>Menú del día</h2>
+          <p>Almuerzos completos con el auténtico sabor de casa.</p>
+        </div>
+
+        <div className="daily-card">
+          <div>
+            <span
+              style={{
+                color: '#c8a24a',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                textTransform: 'uppercase'
+              }}
+            >
+              {menu.date} · {menu.available ? 'Disponible hoy' : 'No disponible'}
+            </span>
+            <h3 style={{ fontSize: '1.6rem', margin: '6px 0 12px', color: '#fff' }}>
+              {menu.name}
+            </h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontSize: '0.76rem', color: '#a5b8b0' }}>Precio del menú</div>
+                <div
+                  className="font-serif"
+                  style={{ fontSize: '1.5rem', fontWeight: 700, color: '#c8a24a' }}
+                >
+                  {formatMoney(menu.price, settings.currency)}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-gold"
+                disabled={!menu.available}
+                onClick={() =>
+                  openWhatsApp(
+                    settings.whatsapp,
+                    buildDailyMenuMessage(menu, settings.currency)
+                  )
+                }
+              >
+                <MessageCircle size={16} />
+                ¡Lo quiero!
+              </button>
+            </div>
+          </div>
+
+          <div className="daily-courses">
+            {courses.map((course) => (
+              <div key={course.label} className="daily-row">
+                <strong>{course.label}</strong>
+                <span style={{ color: '#e0eae5', textAlign: 'right' }}>{course.value}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -31,6 +31,7 @@ import com.example.data.models.Category
 import com.example.data.models.DailyMenu
 import com.example.data.models.Order
 import com.example.data.models.OrderStatus
+import com.example.data.models.OrderStatusChange
 import com.example.data.models.Product
 import com.example.ui.components.CartBottomAppBar
 import com.example.ui.screens.admin.*
@@ -43,6 +44,7 @@ import com.example.util.SoundHelper
 import com.example.util.WhatsAppHelper
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 
 enum class MainTab(val title: String) {
     HOME("Inicio"),
@@ -85,6 +87,10 @@ class MainActivity : ComponentActivity() {
                 val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
                 val adminSection by viewModel.adminSection.collectAsStateWithLifecycle()
                 val soundEnabled by viewModel.soundEnabled.collectAsStateWithLifecycle()
+                val autoRefreshOrdersEnabled by viewModel.autoRefreshOrdersEnabled.collectAsStateWithLifecycle()
+                val isRefreshingOrders by viewModel.isRefreshingOrders.collectAsStateWithLifecycle()
+                val lastOrdersSyncedAt by viewModel.lastOrdersSyncedAt.collectAsStateWithLifecycle()
+                val secondsUntilOrdersRefresh by viewModel.secondsUntilOrdersRefresh.collectAsStateWithLifecycle()
 
                 var currentTab by remember { mutableStateOf(MainTab.HOME) }
 
@@ -96,11 +102,13 @@ class MainActivity : ComponentActivity() {
 
                 // Admin specific dialogs
                 var selectedOrderForDetail by remember { mutableStateOf<Order?>(null) }
+                var selectedOrderForTicket by remember { mutableStateOf<Order?>(null) }
                 var productToEdit by remember { mutableStateOf<Product?>(null) }
                 var showProductEditDialog by remember { mutableStateOf(false) }
                 var dailyMenuToEdit by remember { mutableStateOf<DailyMenu?>(null) }
                 var showDailyMenuEditDialog by remember { mutableStateOf(false) }
 
+                val coroutineScope = rememberCoroutineScope()
                 val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
                 // Toast/Snackbar listener
@@ -394,7 +402,15 @@ class MainActivity : ComponentActivity() {
                                             orders = orders,
                                             currency = settings.currency,
                                             onStatusChange = { id, st -> viewModel.updateOrderStatus(id, st) },
-                                            onClickOrder = { selectedOrderForDetail = it }
+                                            onClickOrder = { selectedOrderForDetail = it },
+                                            onPrintOrder = { selectedOrderForTicket = it },
+                                            autoRefreshEnabled = autoRefreshOrdersEnabled,
+                                            isRefreshingOrders = isRefreshingOrders,
+                                            secondsUntilRefresh = secondsUntilOrdersRefresh,
+                                            lastOrdersSyncedAt = lastOrdersSyncedAt,
+                                            hasSyncError = syncState.errorMessage != null,
+                                            onToggleAutoRefresh = { viewModel.toggleAutoRefreshOrders() },
+                                            onManualRefresh = { viewModel.refreshOrdersNow(manual = true) }
                                         )
                                     }
                                     AdminSection.PRODUCTS -> {
@@ -587,17 +603,49 @@ class MainActivity : ComponentActivity() {
 
                 // Admin Order Detail Dialog
                 selectedOrderForDetail?.let { order ->
+                    val activeOrder = orders.find { it.id == order.id } ?: order
                     AdminOrderDetailDialog(
-                        order = order,
+                        order = activeOrder,
                         currency = settings.currency,
+                        settings = settings,
                         onDismiss = { selectedOrderForDetail = null },
                         onStatusChange = { newStatus ->
-                            viewModel.updateOrderStatus(order.id, newStatus)
-                            selectedOrderForDetail = order.copy(status = newStatus)
+                            viewModel.updateOrderStatus(activeOrder.id, newStatus)
+                            val updatedHistory = if (activeOrder.status != newStatus) {
+                                activeOrder.effectiveStatusHistory() + OrderStatusChange(
+                                    status = newStatus,
+                                    changedAt = System.currentTimeMillis()
+                                )
+                            } else {
+                                activeOrder.effectiveStatusHistory()
+                            }
+                            selectedOrderForDetail = activeOrder.copy(
+                                status = newStatus,
+                                statusHistory = updatedHistory
+                            )
                         },
                         onDelete = {
-                            viewModel.deleteOrder(order.id)
+                            viewModel.deleteOrder(activeOrder.id)
                             selectedOrderForDetail = null
+                        },
+                        onPrintTicket = {
+                            selectedOrderForTicket = activeOrder
+                        }
+                    )
+                }
+
+                // Admin Order Ticket Preview & Print Dialog
+                selectedOrderForTicket?.let { ticketOrder ->
+                    OrderTicketPreviewDialog(
+                        orders = orders.ifEmpty { listOf(ticketOrder) },
+                        selectedOrder = ticketOrder,
+                        settings = settings,
+                        onSelectOrder = { selectedOrderForTicket = it },
+                        onDismiss = { selectedOrderForTicket = null },
+                        onNotify = { msg ->
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+                            }
                         }
                     )
                 }

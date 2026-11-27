@@ -87,6 +87,9 @@ interface RestaurantDao {
     @Query("SELECT * FROM orders ORDER BY createdAt DESC")
     fun getAllOrders(): Flow<List<OrderEntity>>
 
+    @Query("SELECT * FROM orders WHERE id = :id LIMIT 1")
+    suspend fun getOrderById(id: String): OrderEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrders(orders: List<OrderEntity>)
 
@@ -95,6 +98,13 @@ interface RestaurantDao {
 
     @Query("UPDATE orders SET status = :status WHERE id = :id")
     suspend fun updateOrderStatus(id: String, status: String)
+
+    @Query("UPDATE orders SET status = :status, statusHistory = :statusHistory WHERE id = :id")
+    suspend fun updateOrderStatusAndHistory(
+        id: String,
+        status: String,
+        statusHistory: List<com.example.data.models.OrderStatusChange>
+    )
 
     @Query("DELETE FROM orders WHERE id = :id")
     suspend fun deleteOrder(id: String)

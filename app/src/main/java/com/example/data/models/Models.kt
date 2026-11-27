@@ -55,6 +55,11 @@ enum class OrderStatus(val label: String, val colorHex: Long) {
     }
 }
 
+data class OrderStatusChange(
+    val status: OrderStatus,
+    val changedAt: Long
+)
+
 data class OrderItem(
     val id: String,
     val name: String,
@@ -76,8 +81,25 @@ data class Order(
     val deliveryCost: Double,
     val total: Double,
     val status: OrderStatus = OrderStatus.PENDIENTE,
-    val createdAt: Long = System.currentTimeMillis()
-)
+    val createdAt: Long = System.currentTimeMillis(),
+    val statusHistory: List<OrderStatusChange> = emptyList()
+) {
+    fun effectiveStatusHistory(): List<OrderStatusChange> {
+        val sorted = statusHistory.sortedBy { it.changedAt }
+        if (sorted.isNotEmpty()) {
+            return if (sorted.last().status != status) {
+                sorted + OrderStatusChange(status, System.currentTimeMillis())
+            } else {
+                sorted
+            }
+        }
+        val base = mutableListOf(OrderStatusChange(OrderStatus.PENDIENTE, createdAt))
+        if (status != OrderStatus.PENDIENTE) {
+            base.add(OrderStatusChange(status, createdAt))
+        }
+        return base
+    }
+}
 
 data class RestaurantSettings(
     val name: String = "Restaurante Online",
