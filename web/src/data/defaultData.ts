@@ -17,7 +17,7 @@ export const defaultSettings: RestaurantSettings = {
   aboutImage:
     'https://images.unsplash.com/photo-1552566626-52f8b828add9?auto=format&fit=crop&w=1000&q=70',
   phone: '+57 601 555 0134',
-  whatsapp: '573001234567',
+  whatsapp: '+573005199637',
   address: 'Calle 10 #25-30, Barrio Centro, Bogotá',
   hours: 'Domingo a domingo: 12:00 - 22:00',
   email: 'hola@restauranteonline.com',

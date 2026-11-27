@@ -1200,7 +1200,7 @@ export function AdminPanel({
                     onChange={(e) =>
                       setSettingsForm({ ...settingsForm, whatsapp: e.target.value })
                     }
-                    placeholder="WhatsApp (57300...)"
+                    placeholder="WhatsApp (+573005199637)"
                   />
                 </div>
               </div>

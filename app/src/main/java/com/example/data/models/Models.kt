@@ -109,7 +109,7 @@ data class RestaurantSettings(
     val heroImage: String = "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1600&q=75",
     val aboutImage: String = "https://images.unsplash.com/photo-1552566626-52f8b828add9?auto=format&fit=crop&w=1000&q=70",
     val phone: String = "+57 601 555 0134",
-    val whatsapp: String = "573001234567",
+    val whatsapp: String = "+573005199637",
     val address: String = "Calle 10 #25-30, Barrio Centro, Bogotá",
     val hours: String = "Domingo a domingo: 12:00 - 22:00",
     val email: String = "hola@restauranteonline.com",

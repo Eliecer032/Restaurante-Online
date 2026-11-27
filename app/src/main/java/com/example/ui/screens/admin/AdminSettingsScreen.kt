@@ -246,7 +246,7 @@ fun AdminSettingsScreen(
                         value = whatsapp,
                         onValueChange = { whatsapp = it },
                         label = { Text("WhatsApp para recibir pedidos") },
-                        supportingText = { Text("Ingresa el número con prefijo (Ej: 573001234567)") },
+                        supportingText = { Text("Ingresa el número con prefijo (Ej: +573005199637)") },
                         leadingIcon = { Icon(Icons.Default.Chat, contentDescription = null) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,

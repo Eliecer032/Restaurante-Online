@@ -52,12 +52,25 @@ export function saveLocalData<T>(key: string, value: T): void {
   }
 }
 
+function normalizeSettings(raw: RestaurantSettings): RestaurantSettings {
+  const whatsapp =
+    !raw.whatsapp?.trim() || raw.whatsapp.trim() === '573001234567'
+      ? defaultSettings.whatsapp
+      : raw.whatsapp;
+  return {
+    ...defaultSettings,
+    ...raw,
+    whatsapp
+  };
+}
+
 export const localInitialState = {
   products: () => loadLocalData<Product[]>(STORAGE_KEYS.products, defaultProducts),
   categories: () => loadLocalData<Category[]>(STORAGE_KEYS.categories, defaultCategories),
   dailyMenus: () => loadLocalData<DailyMenu[]>(STORAGE_KEYS.dailyMenus, defaultDailyMenus),
   orders: () => loadLocalData<Order[]>(STORAGE_KEYS.orders, defaultOrders),
-  settings: () => loadLocalData<RestaurantSettings>(STORAGE_KEYS.settings, defaultSettings)
+  settings: () =>
+    normalizeSettings(loadLocalData<RestaurantSettings>(STORAGE_KEYS.settings, defaultSettings))
 };
 
 export function subscribeProducts(
@@ -251,14 +264,14 @@ export function subscribeSettings(onData: (settings: RestaurantSettings) => void
       return;
     }
     const data = snapshot.data();
-    const settings: RestaurantSettings = {
+    const settings: RestaurantSettings = normalizeSettings({
       ...defaultSettings,
       ...data,
       deliveryCost: Number(data.deliveryCost ?? defaultSettings.deliveryCost),
       payments: Array.isArray(data.payments)
         ? data.payments.map(String)
         : defaultSettings.payments
-    };
+    });
     saveLocalData(STORAGE_KEYS.settings, settings);
     onData(settings);
   });

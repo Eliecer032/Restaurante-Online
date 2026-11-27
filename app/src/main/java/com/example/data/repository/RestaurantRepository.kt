@@ -102,7 +102,9 @@ class RestaurantRepository(
                         heroImage = data["heroImage"] as? String ?: "",
                         aboutImage = data["aboutImage"] as? String ?: "",
                         phone = data["phone"] as? String ?: "",
-                        whatsapp = data["whatsapp"] as? String ?: "",
+                        whatsapp = (data["whatsapp"] as? String)
+                            ?.takeIf { it.isNotBlank() && it != "573001234567" }
+                            ?: "+573005199637",
                         address = data["address"] as? String ?: "",
                         hours = data["hours"] as? String ?: "",
                         email = data["email"] as? String ?: "",
