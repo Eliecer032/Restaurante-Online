@@ -1,0 +1,6 @@
+{
+  "name": "Restaurante Online",
+  "description": "Pedidos en línea, carta digital, menú del día y panel administrativo completo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

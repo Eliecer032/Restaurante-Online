@@ -1,0 +1,632 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.models.Category
+import com.example.data.models.DailyMenu
+import com.example.data.models.Order
+import com.example.data.models.OrderStatus
+import com.example.data.models.Product
+import com.example.ui.components.CartBottomAppBar
+import com.example.ui.screens.admin.*
+import com.example.ui.screens.client.*
+import com.example.ui.theme.*
+import com.example.ui.viewmodels.AdminSection
+import com.example.ui.viewmodels.MenuViewModel
+import com.example.ui.viewmodels.RestaurantViewModel
+import com.example.util.SoundHelper
+import com.example.util.WhatsAppHelper
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.merge
+
+enum class MainTab(val title: String) {
+    HOME("Inicio"),
+    MENU("Carta"),
+    DAILY_MENU("Menú del día"),
+    ADMIN("Admin")
+}
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: RestaurantViewModel by viewModels()
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        setContent {
+            MyApplicationTheme {
+                val snackbarHostState = remember { SnackbarHostState() }
+                val menuViewModel: MenuViewModel = viewModel(
+                    factory = MenuViewModel.provideFactory(applicationContext)
+                )
+
+                // State collections
+                val settings by viewModel.settings.collectAsStateWithLifecycle()
+                val categories by viewModel.categories.collectAsStateWithLifecycle()
+                val menuFilteredProducts by menuViewModel.filteredProducts.collectAsStateWithLifecycle()
+                val menuUiState by menuViewModel.uiState.collectAsStateWithLifecycle()
+                val menuSelectedCategoryId by menuViewModel.selectedCategoryId.collectAsStateWithLifecycle()
+                val menuSearchQuery by menuViewModel.searchQuery.collectAsStateWithLifecycle()
+                val homeFilteredProducts by viewModel.homeFilteredProducts.collectAsStateWithLifecycle()
+                val allProducts by viewModel.products.collectAsStateWithLifecycle()
+                val dailyMenus by viewModel.dailyMenus.collectAsStateWithLifecycle()
+                val orders by viewModel.orders.collectAsStateWithLifecycle()
+                val syncState by viewModel.syncState.collectAsStateWithLifecycle()
+                val cartState by menuViewModel.cartState.collectAsStateWithLifecycle()
+                val cart = cartState.items
+                val homeSelectedCategoryId by viewModel.homeSelectedCategoryId.collectAsStateWithLifecycle()
+                val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
+                val adminSection by viewModel.adminSection.collectAsStateWithLifecycle()
+                val soundEnabled by viewModel.soundEnabled.collectAsStateWithLifecycle()
+
+                var currentTab by remember { mutableStateOf(MainTab.HOME) }
+
+                // Dialog states
+                var selectedDishForDetail by remember { mutableStateOf<Product?>(null) }
+                var showCartSheet by remember { mutableStateOf(false) }
+                var showCheckoutDialog by remember { mutableStateOf(false) }
+                var showAdminPinDialog by remember { mutableStateOf(false) }
+
+                // Admin specific dialogs
+                var selectedOrderForDetail by remember { mutableStateOf<Order?>(null) }
+                var productToEdit by remember { mutableStateOf<Product?>(null) }
+                var showProductEditDialog by remember { mutableStateOf(false) }
+                var dailyMenuToEdit by remember { mutableStateOf<DailyMenu?>(null) }
+                var showDailyMenuEditDialog by remember { mutableStateOf(false) }
+
+                val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+                // Toast/Snackbar listener
+                LaunchedEffect(Unit) {
+                    merge(viewModel.toastEvent, menuViewModel.toastEvent).collectLatest { message ->
+                        snackbarHostState.showSnackbar(
+                            message = message,
+                            duration = SnackbarDuration.Short
+                        )
+                    }
+                }
+
+                // Handle system back navigation
+                BackHandler(enabled = isAdmin || currentTab != MainTab.HOME || showCartSheet) {
+                    when {
+                        showCartSheet -> showCartSheet = false
+                        isAdmin -> viewModel.logoutAdmin()
+                        currentTab != MainTab.HOME -> currentTab = MainTab.HOME
+                    }
+                }
+
+                val totalCartItems = cartState.itemCount
+
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    topBar = {
+                        TopAppBar(
+                            title = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.clickable {
+                                        if (isAdmin) viewModel.logoutAdmin()
+                                        currentTab = MainTab.HOME
+                                    }
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = EmeraldPrimary,
+                                        border = androidx.compose.foundation.BorderStroke(1.5.dp, GoldAccent),
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "R",
+                                                fontFamily = FontFamily.Serif,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 20.sp,
+                                                color = GoldAccent
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = settings.name,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = FontFamily.Serif
+                                            ),
+                                            color = InkText,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = if (isAdmin) "PANEL DE CONTROL" else settings.tagline.uppercase(),
+                                            fontSize = 9.sp,
+                                            letterSpacing = 1.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isAdmin) GoldDark else MutedText,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            },
+                            actions = {
+                                if (isAdmin) {
+                                    IconButton(
+                                        onClick = { viewModel.logoutAdmin() },
+                                        modifier = Modifier.testTag("admin_logout_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                                            contentDescription = "Salir de administración",
+                                            tint = DangerRed
+                                        )
+                                    }
+                                } else {
+                                    BadgedBox(
+                                        badge = {
+                                            if (totalCartItems > 0) {
+                                                Badge(
+                                                    containerColor = GoldAccent,
+                                                    contentColor = Color(0xFF241B06)
+                                                ) {
+                                                    Text(
+                                                        text = "$totalCartItems",
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.padding(end = 8.dp)
+                                    ) {
+                                        IconButton(
+                                            onClick = { showCartSheet = true },
+                                            modifier = Modifier.testTag("topbar_cart_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.ShoppingCart,
+                                                contentDescription = "Carrito de compras",
+                                                tint = EmeraldPrimary
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = CreamBackground,
+                                titleContentColor = InkText
+                            )
+                        )
+                    },
+                    bottomBar = {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            AnimatedVisibility(visible = !isAdmin && currentTab != MainTab.ADMIN) {
+                                CartBottomAppBar(
+                                    itemCount = totalCartItems,
+                                    totalAmount = cartState.totalAmount,
+                                    currency = settings.currency,
+                                    onOpenCart = { showCartSheet = true },
+                                    onCheckout = { showCheckoutDialog = true },
+                                    windowInsets = WindowInsets(0, 0, 0, 0)
+                                )
+                            }
+                            NavigationBar(
+                                containerColor = CreamSurface,
+                                tonalElevation = 8.dp
+                            ) {
+                                NavigationBarItem(
+                                    selected = currentTab == MainTab.HOME && !isAdmin,
+                                    onClick = {
+                                        if (isAdmin) viewModel.logoutAdmin()
+                                        currentTab = MainTab.HOME
+                                    },
+                                    icon = { Icon(Icons.Default.Home, contentDescription = "Inicio") },
+                                    label = { Text(MainTab.HOME.title, fontSize = 11.sp) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = EmeraldPrimary,
+                                        selectedTextColor = EmeraldPrimary,
+                                        indicatorColor = GoldAccent.copy(alpha = 0.35f),
+                                        unselectedIconColor = MutedText,
+                                        unselectedTextColor = MutedText
+                                    ),
+                                    modifier = Modifier.testTag("tab_home")
+                                )
+
+                                NavigationBarItem(
+                                    selected = currentTab == MainTab.MENU && !isAdmin,
+                                    onClick = {
+                                        if (isAdmin) viewModel.logoutAdmin()
+                                        currentTab = MainTab.MENU
+                                    },
+                                    icon = { Icon(Icons.Default.RestaurantMenu, contentDescription = "Carta") },
+                                    label = { Text(MainTab.MENU.title, fontSize = 11.sp) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = EmeraldPrimary,
+                                        selectedTextColor = EmeraldPrimary,
+                                        indicatorColor = GoldAccent.copy(alpha = 0.35f),
+                                        unselectedIconColor = MutedText,
+                                        unselectedTextColor = MutedText
+                                    ),
+                                    modifier = Modifier.testTag("tab_menu")
+                                )
+
+                                NavigationBarItem(
+                                    selected = currentTab == MainTab.DAILY_MENU && !isAdmin,
+                                    onClick = {
+                                        if (isAdmin) viewModel.logoutAdmin()
+                                        currentTab = MainTab.DAILY_MENU
+                                    },
+                                    icon = { Icon(Icons.Default.CalendarToday, contentDescription = "Menú del día") },
+                                    label = { Text(MainTab.DAILY_MENU.title, fontSize = 11.sp) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = EmeraldPrimary,
+                                        selectedTextColor = EmeraldPrimary,
+                                        indicatorColor = GoldAccent.copy(alpha = 0.35f),
+                                        unselectedIconColor = MutedText,
+                                        unselectedTextColor = MutedText
+                                    ),
+                                    modifier = Modifier.testTag("tab_daily_menu")
+                                )
+
+                                NavigationBarItem(
+                                    selected = isAdmin || currentTab == MainTab.ADMIN,
+                                    onClick = {
+                                        if (!isAdmin) {
+                                            showAdminPinDialog = true
+                                        } else {
+                                            currentTab = MainTab.ADMIN
+                                        }
+                                    },
+                                    icon = {
+                                        BadgedBox(
+                                            badge = {
+                                                val pendingCount = orders.count { it.status == OrderStatus.PENDIENTE }
+                                                if (pendingCount > 0) {
+                                                    Badge(containerColor = DangerRed, contentColor = Color.White) {
+                                                        Text("$pendingCount")
+                                                    }
+                                                }
+                                            }
+                                        ) {
+                                            Icon(Icons.Default.AdminPanelSettings, contentDescription = "Administración")
+                                        }
+                                    },
+                                    label = { Text(MainTab.ADMIN.title, fontSize = 11.sp) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = EmeraldPrimary,
+                                        selectedTextColor = EmeraldPrimary,
+                                        indicatorColor = GoldAccent.copy(alpha = 0.35f),
+                                        unselectedIconColor = MutedText,
+                                        unselectedTextColor = MutedText
+                                    ),
+                                    modifier = Modifier.testTag("tab_admin")
+                                )
+                            }
+                        }
+                    }
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .background(CreamBackground)
+                    ) {
+                        if (isAdmin) {
+                            // Admin Management View
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                // Admin Horizontal Subtabs
+                                ScrollableTabRow(
+                                    selectedTabIndex = adminSection.ordinal,
+                                    containerColor = CreamSurface,
+                                    contentColor = EmeraldPrimary,
+                                    edgePadding = 12.dp
+                                ) {
+                                    AdminSection.entries.forEach { section ->
+                                        Tab(
+                                            selected = adminSection == section,
+                                            onClick = { viewModel.setAdminSection(section) },
+                                            text = {
+                                                Text(
+                                                    text = section.title,
+                                                    fontWeight = if (adminSection == section) FontWeight.Bold else FontWeight.Normal,
+                                                    fontSize = 12.sp
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("admin_subtab_${section.name.lowercase()}")
+                                        )
+                                    }
+                                }
+
+                                when (adminSection) {
+                                    AdminSection.DASHBOARD -> {
+                                        AdminDashboardScreen(
+                                            orders = orders,
+                                            products = allProducts,
+                                            currency = settings.currency,
+                                            onSimulateOrder = { viewModel.simulateTestOrder() },
+                                            onClickOrder = { selectedOrderForDetail = it }
+                                        )
+                                    }
+                                    AdminSection.NOTIFICATIONS -> {
+                                        AdminNotificationsScreen(
+                                            orders = orders,
+                                            soundEnabled = soundEnabled,
+                                            onToggleSound = { viewModel.toggleSound() },
+                                            onTestSound = {
+                                                SoundHelper.playOrderBeep()
+                                                SoundHelper.vibrate(this@MainActivity)
+                                            },
+                                            onSimulateOrder = { viewModel.simulateTestOrder() },
+                                            onSelectOrder = { selectedOrderForDetail = it },
+                                            onQuickConfirm = {
+                                                viewModel.updateOrderStatus(it.id, OrderStatus.CONFIRMADO)
+                                            }
+                                        )
+                                    }
+                                    AdminSection.ORDERS -> {
+                                        AdminOrdersScreen(
+                                            orders = orders,
+                                            currency = settings.currency,
+                                            onStatusChange = { id, st -> viewModel.updateOrderStatus(id, st) },
+                                            onClickOrder = { selectedOrderForDetail = it }
+                                        )
+                                    }
+                                    AdminSection.PRODUCTS -> {
+                                        AdminProductsScreen(
+                                            products = allProducts,
+                                            categories = categories,
+                                            currency = settings.currency,
+                                            onAddProduct = {
+                                                productToEdit = null
+                                                showProductEditDialog = true
+                                            },
+                                            onEditProduct = {
+                                                productToEdit = it
+                                                showProductEditDialog = true
+                                            },
+                                            onToggleActive = { viewModel.toggleProductActive(it) },
+                                            onToggleFeatured = { viewModel.toggleProductFeatured(it) },
+                                            onDeleteProduct = { viewModel.deleteProduct(it) }
+                                        )
+                                    }
+                                    AdminSection.CATEGORIES -> {
+                                        AdminCategoriesScreen(
+                                            categories = categories,
+                                            onAddCategory = { catName ->
+                                                val newId = "cat_${System.currentTimeMillis()}"
+                                                viewModel.saveCategory(Category(id = newId, name = catName, order = categories.size))
+                                            },
+                                            onDeleteCategory = { catId ->
+                                                viewModel.deleteCategory(catId)
+                                            }
+                                        )
+                                    }
+                                    AdminSection.MENUS -> {
+                                        AdminDailyMenuScreen(
+                                            menus = dailyMenus,
+                                            currency = settings.currency,
+                                            onAddMenu = {
+                                                dailyMenuToEdit = null
+                                                showDailyMenuEditDialog = true
+                                            },
+                                            onEditMenu = { menu ->
+                                                dailyMenuToEdit = menu
+                                                showDailyMenuEditDialog = true
+                                            },
+                                            onDeleteMenu = { menuId ->
+                                                viewModel.deleteDailyMenu(menuId)
+                                            }
+                                        )
+                                    }
+                                    AdminSection.SETTINGS -> {
+                                        AdminSettingsScreen(
+                                            settings = settings,
+                                            onSaveSettings = { viewModel.saveSettings(it) }
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            // Client Customer Navigation
+                            when (currentTab) {
+                                MainTab.HOME -> {
+                                    HomeScreen(
+                                        settings = settings,
+                                        products = homeFilteredProducts,
+                                        featuredProducts = allProducts.filter { it.featured && it.active },
+                                        categories = categories,
+                                        selectedCategoryId = homeSelectedCategoryId,
+                                        dailyMenus = dailyMenus,
+                                        syncState = syncState,
+                                        onSelectCategory = { viewModel.setHomeSelectedCategory(it) },
+                                        onRefresh = { viewModel.refreshFromFirestore() },
+                                        onAddToCart = { menuViewModel.addToCart(it) },
+                                        onClickProduct = { selectedDishForDetail = it },
+                                        onNavigateToMenu = { currentTab = MainTab.MENU },
+                                        onOrderDailyMenu = { menu ->
+                                            val msg = WhatsAppHelper.buildDailyMenuMessage(menu, settings.currency)
+                                            WhatsAppHelper.openWhatsApp(this@MainActivity, settings.whatsapp, msg)
+                                        }
+                                    )
+                                }
+                                MainTab.MENU -> {
+                                    MenuScreen(
+                                        products = menuFilteredProducts,
+                                        categories = categories,
+                                        selectedCategoryId = menuSelectedCategoryId,
+                                        searchQuery = menuSearchQuery,
+                                        currency = settings.currency,
+                                        uiState = menuUiState,
+                                        onCategorySelected = { menuViewModel.setSelectedCategory(it) },
+                                        onSearchQueryChanged = { menuViewModel.setSearchQuery(it) },
+                                        onRetry = { menuViewModel.retry() },
+                                        onAddToCart = { menuViewModel.addToCart(it) },
+                                        onClickProduct = { selectedDishForDetail = it }
+                                    )
+                                }
+                                MainTab.DAILY_MENU -> {
+                                    DailyMenuScreen(
+                                        dailyMenus = dailyMenus,
+                                        currency = settings.currency,
+                                        onOrderWhatsApp = { menu ->
+                                            val msg = WhatsAppHelper.buildDailyMenuMessage(menu, settings.currency)
+                                            WhatsAppHelper.openWhatsApp(this@MainActivity, settings.whatsapp, msg)
+                                        }
+                                    )
+                                }
+                                MainTab.ADMIN -> {
+                                    LaunchedEffect(Unit) {
+                                        if (!isAdmin) showAdminPinDialog = true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Client Dish Detail Modal
+                selectedDishForDetail?.let { dish ->
+                    DishDetailDialog(
+                        product = dish,
+                        currency = settings.currency,
+                        onDismiss = { selectedDishForDetail = null },
+                        onAddToCart = { prod, qty ->
+                            menuViewModel.addToCart(prod, qty)
+                        }
+                    )
+                }
+
+                // Client Cart Bottom Sheet
+                if (showCartSheet) {
+                    CartBottomSheet(
+                        sheetState = sheetState,
+                        cartItems = cart,
+                        deliveryCost = settings.deliveryCost,
+                        currency = settings.currency,
+                        onDismiss = { showCartSheet = false },
+                        onUpdateQty = { id, delta -> menuViewModel.updateCartQuantity(id, delta) },
+                        onRemoveItem = { id -> menuViewModel.removeFromCart(id) },
+                        onCheckout = {
+                            showCartSheet = false
+                            showCheckoutDialog = true
+                        }
+                    )
+                }
+
+                // Client Checkout Dialog
+                if (showCheckoutDialog) {
+                    val context = LocalContext.current
+                    CheckoutDialog(
+                        cartItems = cart,
+                        settings = settings,
+                        onDismiss = { showCheckoutDialog = false },
+                        onSubmit = { name, phone, deliveryType, address, payment, notes ->
+                            viewModel.checkoutOrder(
+                                customer = name,
+                                phone = phone,
+                                deliveryType = deliveryType,
+                                address = address,
+                                paymentMethod = payment,
+                                notes = notes,
+                                items = cart,
+                                onOrderCreated = { createdOrder ->
+                                    val msg = WhatsAppHelper.buildOrderMessage(createdOrder, settings.currency)
+                                    WhatsAppHelper.openWhatsApp(context, settings.whatsapp, msg)
+                                    menuViewModel.clearCart()
+                                    showCheckoutDialog = false
+                                }
+                            )
+                        }
+                    )
+                }
+
+                // Admin PIN Gate Dialog
+                if (showAdminPinDialog) {
+                    AdminGateDialog(
+                        restaurantName = settings.name,
+                        onDismiss = {
+                            showAdminPinDialog = false
+                            if (!isAdmin) currentTab = MainTab.HOME
+                        },
+                        onLogin = { pin ->
+                            val success = viewModel.loginAdmin(pin)
+                            if (success) {
+                                showAdminPinDialog = false
+                                currentTab = MainTab.ADMIN
+                            }
+                            success
+                        }
+                    )
+                }
+
+                // Admin Order Detail Dialog
+                selectedOrderForDetail?.let { order ->
+                    AdminOrderDetailDialog(
+                        order = order,
+                        currency = settings.currency,
+                        onDismiss = { selectedOrderForDetail = null },
+                        onStatusChange = { newStatus ->
+                            viewModel.updateOrderStatus(order.id, newStatus)
+                            selectedOrderForDetail = order.copy(status = newStatus)
+                        },
+                        onDelete = {
+                            viewModel.deleteOrder(order.id)
+                            selectedOrderForDetail = null
+                        }
+                    )
+                }
+
+                // Admin Product Edit / Create Dialog
+                if (showProductEditDialog) {
+                    ProductEditDialog(
+                        initialProduct = productToEdit,
+                        categories = categories,
+                        onDismiss = { showProductEditDialog = false },
+                        onSave = { savedProduct ->
+                            viewModel.saveProduct(savedProduct)
+                            showProductEditDialog = false
+                        }
+                    )
+                }
+
+                // Admin Daily Menu Edit / Create Dialog
+                if (showDailyMenuEditDialog) {
+                    DailyMenuEditDialog(
+                        initialMenu = dailyMenuToEdit,
+                        onDismiss = { showDailyMenuEditDialog = false },
+                        onSave = { savedMenu ->
+                            viewModel.saveDailyMenu(savedMenu)
+                            showDailyMenuEditDialog = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+}

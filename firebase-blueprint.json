@@ -1,0 +1,125 @@
+{
+  "entities": {
+    "RestaurantSettings": {
+      "title": "RestaurantSettings",
+      "description": "Configuration and commercial profile of the restaurant",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "tagline": { "type": "string" },
+        "description": { "type": "string" },
+        "logo": { "type": "string" },
+        "heroImage": { "type": "string" },
+        "aboutImage": { "type": "string" },
+        "phone": { "type": "string" },
+        "whatsapp": { "type": "string" },
+        "address": { "type": "string" },
+        "hours": { "type": "string" },
+        "email": { "type": "string" },
+        "deliveryCost": { "type": "number" },
+        "currency": { "type": "string" },
+        "payments": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "instagram": { "type": "string" },
+        "facebook": { "type": "string" },
+        "tiktok": { "type": "string" },
+        "adminPin": { "type": "string" }
+      },
+      "required": ["name", "whatsapp", "address"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Dish section/category in the restaurant menu",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "order": { "type": "number" }
+      },
+      "required": ["id", "name"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "A food dish or drink offered in the catalog",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "price": { "type": "number" },
+        "description": { "type": "string" },
+        "ingredients": { "type": "string" },
+        "image": { "type": "string" },
+        "active": { "type": "boolean" },
+        "featured": { "type": "boolean" }
+      },
+      "required": ["id", "name", "price"]
+    },
+    "DailyMenu": {
+      "title": "DailyMenu",
+      "description": "Full traditional daily special lunch menu",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string" },
+        "name": { "type": "string" },
+        "image": { "type": "string" },
+        "sopa": { "type": "string" },
+        "principio": { "type": "string" },
+        "proteina": { "type": "string" },
+        "acompanamientos": { "type": "string" },
+        "ensalada": { "type": "string" },
+        "bebida": { "type": "string" },
+        "price": { "type": "number" },
+        "available": { "type": "boolean" }
+      },
+      "required": ["id", "name", "price"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer purchase order",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "code": { "type": "string" },
+        "customer": { "type": "string" },
+        "phone": { "type": "string" },
+        "deliveryType": { "type": "string" },
+        "address": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "notes": { "type": "string" },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "deliveryCost": { "type": "number" },
+        "total": { "type": "number" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "code", "customer", "phone", "total"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/RestaurantSettings" },
+      "description": "Restaurant public profile and configuration"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Menu categories"
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Dishes and beverages in catalog"
+    },
+    "/daily_menus/{menuId}": {
+      "schema": { "$ref": "#/entities/DailyMenu" },
+      "description": "Daily menu lunches"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Orders submitted by clients"
+    }
+  }
+}

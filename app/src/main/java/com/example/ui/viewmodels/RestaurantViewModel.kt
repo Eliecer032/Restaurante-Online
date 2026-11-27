@@ -1,0 +1,354 @@
+package com.example.ui.viewmodels
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.RestaurantDatabase
+import com.example.data.models.CartItem
+import com.example.data.models.Category
+import com.example.data.models.DailyMenu
+import com.example.data.models.DefaultData
+import com.example.data.models.FirestoreSyncState
+import com.example.data.models.Order
+import com.example.data.models.OrderItem
+import com.example.data.models.OrderStatus
+import com.example.data.models.Product
+import com.example.data.models.RestaurantSettings
+import com.example.data.repository.RestaurantRepository
+import com.example.util.SoundHelper
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class AdminSection(val title: String) {
+    DASHBOARD("Panel de control"),
+    NOTIFICATIONS("Notificaciones"),
+    PRODUCTS("Carta"),
+    CATEGORIES("Categorías"),
+    MENUS("Menú del día"),
+    ORDERS("Pedidos"),
+    SETTINGS("Configuración")
+}
+
+class RestaurantViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val db = RestaurantDatabase.getInstance(application)
+    private val repository = RestaurantRepository(db.restaurantDao(), application)
+
+    val settings: StateFlow<RestaurantSettings> = repository.settings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RestaurantSettings())
+
+    val categories: StateFlow<List<Category>> = repository.categories
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val products: StateFlow<List<Product>> = repository.products
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val dailyMenus: StateFlow<List<DailyMenu>> = repository.dailyMenus
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val orders: StateFlow<List<Order>> = repository.orders
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val syncState: StateFlow<FirestoreSyncState> = repository.syncState
+
+    val cart: StateFlow<List<CartItem>> = repository.cart
+
+    // Search and filter
+    private val _selectedCategoryId = MutableStateFlow("all")
+    val selectedCategoryId: StateFlow<String> = _selectedCategoryId.asStateFlow()
+
+    private val _homeSelectedCategoryId = MutableStateFlow("all")
+    val homeSelectedCategoryId: StateFlow<String> = _homeSelectedCategoryId.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    // Filtered products for client menu
+    val filteredProducts: StateFlow<List<Product>> = combine(
+        products,
+        selectedCategoryId,
+        searchQuery
+    ) { allProducts, catId, query ->
+        allProducts
+            .filter { it.active }
+            .filter { catId == "all" || it.categoryId == catId }
+            .filter {
+                if (query.isBlank()) true
+                else {
+                    it.name.contains(query, ignoreCase = true) ||
+                    it.description.contains(query, ignoreCase = true) ||
+                    it.ingredients.contains(query, ignoreCase = true)
+                }
+            }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Filtered active products for the main Home screen menu list
+    val homeFilteredProducts: StateFlow<List<Product>> = combine(
+        products,
+        homeSelectedCategoryId
+    ) { allProducts, catId ->
+        allProducts
+            .filter { it.active }
+            .filter { catId == "all" || it.categoryId == catId }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Admin state
+    private val _isAdmin = MutableStateFlow(false)
+    val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
+
+    private val _adminSection = MutableStateFlow(AdminSection.DASHBOARD)
+    val adminSection: StateFlow<AdminSection> = _adminSection.asStateFlow()
+
+    private val _soundEnabled = MutableStateFlow(true)
+    val soundEnabled: StateFlow<Boolean> = _soundEnabled.asStateFlow()
+
+    // UI Snackbars/Toast messages
+    private val _toastEvent = MutableSharedFlow<String>()
+    val toastEvent: SharedFlow<String> = _toastEvent.asSharedFlow()
+
+    // Track notified orders
+    private val notifiedOrderIds = mutableSetOf<String>()
+    private var initialSyncDone = false
+
+    init {
+        viewModelScope.launch {
+            orders.collect { orderList ->
+                if (!initialSyncDone) {
+                    orderList.forEach { notifiedOrderIds.add(it.id) }
+                    initialSyncDone = true
+                } else {
+                    val newPending = orderList.filter { it.status == OrderStatus.PENDIENTE && !notifiedOrderIds.contains(it.id) }
+                    if (newPending.isNotEmpty()) {
+                        newPending.forEach { notifiedOrderIds.add(it.id) }
+                        if (_soundEnabled.value) {
+                            SoundHelper.playOrderBeep()
+                            SoundHelper.vibrate(getApplication())
+                        }
+                        val first = newPending.first()
+                        _toastEvent.emit("🔔 Nuevo pedido #${first.code} · ${first.customer}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun setSelectedCategory(catId: String) {
+        _selectedCategoryId.value = catId
+    }
+
+    fun setHomeSelectedCategory(catId: String) {
+        _homeSelectedCategoryId.value = catId
+    }
+
+    fun refreshFromFirestore() {
+        viewModelScope.launch {
+            repository.refreshFromFirestore()
+        }
+    }
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun addToCart(product: Product) {
+        repository.addToCart(product)
+        viewModelScope.launch {
+            _toastEvent.emit("${product.name} agregado al pedido")
+        }
+    }
+
+    fun updateCartQuantity(productId: String, delta: Int) {
+        repository.updateCartQuantity(productId, delta)
+    }
+
+    fun removeFromCart(productId: String) {
+        repository.removeFromCart(productId)
+    }
+
+    fun clearCart() {
+        repository.clearCart()
+    }
+
+    fun checkoutOrder(
+        customer: String,
+        phone: String,
+        deliveryType: String,
+        address: String,
+        paymentMethod: String,
+        notes: String,
+        items: List<CartItem> = cart.value,
+        onOrderCreated: (Order) -> Unit
+    ) {
+        viewModelScope.launch {
+            if (items.isEmpty()) {
+                _toastEvent.emit("El carrito está vacío")
+                return@launch
+            }
+            val deliveryCost = settings.value.deliveryCost
+            val order = repository.createOrder(
+                customer = customer,
+                phone = phone,
+                deliveryType = deliveryType,
+                address = address,
+                paymentMethod = paymentMethod,
+                notes = notes,
+                items = items,
+                deliveryCost = deliveryCost
+            )
+            _toastEvent.emit("Pedido #${order.code} creado exitosamente")
+            onOrderCreated(order)
+        }
+    }
+
+    // Admin Auth
+    fun loginAdmin(pin: String): Boolean {
+        val configuredPin = settings.value.adminPin.ifBlank { "2398" }
+        return if (pin.trim() == configuredPin.trim()) {
+            _isAdmin.value = true
+            viewModelScope.launch {
+                _toastEvent.emit("Bienvenido al panel administrativo 👋")
+            }
+            true
+        } else {
+            viewModelScope.launch {
+                _toastEvent.emit("Contraseña incorrecta")
+            }
+            false
+        }
+    }
+
+    fun logoutAdmin() {
+        _isAdmin.value = false
+        _adminSection.value = AdminSection.DASHBOARD
+        viewModelScope.launch {
+            _toastEvent.emit("Sesión cerrada")
+        }
+    }
+
+    fun setAdminSection(section: AdminSection) {
+        _adminSection.value = section
+    }
+
+    fun toggleSound() {
+        _soundEnabled.value = !_soundEnabled.value
+        viewModelScope.launch {
+            _toastEvent.emit(if (_soundEnabled.value) "Sonido activado 🔊" else "Sonido desactivado 🔇")
+        }
+    }
+
+    // Admin Order Status
+    fun updateOrderStatus(orderId: String, newStatus: OrderStatus) {
+        viewModelScope.launch {
+            repository.updateOrderStatus(orderId, newStatus)
+            _toastEvent.emit("Estado actualizado a ${newStatus.label}")
+        }
+    }
+
+    fun deleteOrder(orderId: String) {
+        viewModelScope.launch {
+            repository.deleteOrder(orderId)
+            _toastEvent.emit("Pedido eliminado")
+        }
+    }
+
+    fun simulateTestOrder() {
+        viewModelScope.launch {
+            val code = String.format("%04d", (1000..9999).random())
+            val testOrder = Order(
+                id = "test_${System.currentTimeMillis()}",
+                code = code,
+                customer = "Cliente de prueba",
+                phone = "3000000000",
+                deliveryType = "domicilio",
+                address = "Calle Demo #123, Apto 201",
+                paymentMethod = "Efectivo",
+                notes = "Sin cebolla por favor, entregar en recepción.",
+                items = listOf(
+                    OrderItem(id = "p3", name = "Lomo al trapo", price = 42000.0, quantity = 1),
+                    OrderItem(id = "p8", name = "Volcán de chocolate", price = 15000.0, quantity = 1)
+                ),
+                subtotal = 57000.0,
+                deliveryCost = settings.value.deliveryCost,
+                total = 57000.0 + settings.value.deliveryCost,
+                status = OrderStatus.PENDIENTE,
+                createdAt = System.currentTimeMillis()
+            )
+            repository.saveOrderDirect(testOrder)
+        }
+    }
+
+    // Admin Product Management
+    fun saveProduct(product: Product) {
+        viewModelScope.launch {
+            repository.saveProduct(product)
+            _toastEvent.emit("Plato guardado")
+        }
+    }
+
+    fun deleteProduct(productId: String) {
+        viewModelScope.launch {
+            repository.deleteProduct(productId)
+            _toastEvent.emit("Plato eliminado")
+        }
+    }
+
+    fun toggleProductActive(product: Product) {
+        viewModelScope.launch {
+            repository.toggleProductActive(product.id, product.active)
+            _toastEvent.emit(if (!product.active) "Plato disponible" else "Plato no disponible")
+        }
+    }
+
+    fun toggleProductFeatured(product: Product) {
+        viewModelScope.launch {
+            repository.toggleProductFeatured(product.id, product.featured)
+            _toastEvent.emit(if (!product.featured) "Plato destacado ⭐" else "Quitado de destacados")
+        }
+    }
+
+    // Admin Category Management
+    fun saveCategory(category: Category) {
+        viewModelScope.launch {
+            repository.saveCategory(category)
+            _toastEvent.emit("Categoría guardada")
+        }
+    }
+
+    fun deleteCategory(categoryId: String) {
+        viewModelScope.launch {
+            repository.deleteCategory(categoryId)
+            _toastEvent.emit("Categoría eliminada")
+        }
+    }
+
+    // Admin Daily Menu Management
+    fun saveDailyMenu(menu: DailyMenu) {
+        viewModelScope.launch {
+            repository.saveDailyMenu(menu)
+            _toastEvent.emit("Menú del día guardado")
+        }
+    }
+
+    fun deleteDailyMenu(menuId: String) {
+        viewModelScope.launch {
+            repository.deleteDailyMenu(menuId)
+            _toastEvent.emit("Menú eliminado")
+        }
+    }
+
+    // Admin Settings Management
+    fun saveSettings(newSettings: RestaurantSettings) {
+        viewModelScope.launch {
+            repository.saveSettings(newSettings)
+            _toastEvent.emit("Configuración guardada")
+        }
+    }
+}
