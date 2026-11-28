@@ -24,6 +24,36 @@ object WhatsAppHelper {
         return phone.replace("[^0-9]".toRegex(), "")
     }
 
+    fun cleanDialPhone(phone: String): String {
+        val trimmed = phone.trim()
+        val hasPlus = trimmed.startsWith("+")
+        val digits = cleanPhone(trimmed)
+        if (digits.isBlank()) return ""
+        return if (hasPlus) "+$digits" else digits
+    }
+
+    fun buildDialIntent(phone: String): Intent? {
+        val dialNumber = cleanDialPhone(phone)
+        if (dialNumber.isBlank()) return null
+        return Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dialNumber")).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+    }
+
+    fun dialPhone(context: Context, phone: String) {
+        val intent = buildDialIntent(phone)
+        if (intent == null) {
+            Toast.makeText(context, "Número de teléfono no configurado", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            copyToClipboard(context, cleanDialPhone(phone))
+            Toast.makeText(context, "Teléfono copiado al portapapeles", Toast.LENGTH_LONG).show()
+        }
+    }
+
     fun buildOrderMessage(order: Order, currency: String = "$"): String {
         val sb = StringBuilder()
         sb.append("*NUEVO PEDIDO #${order.code}*\n")

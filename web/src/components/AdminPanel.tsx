@@ -15,6 +15,7 @@ import {
   X
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { isFirebaseConfigured } from '../services/firebase';
 import {
   deleteCategory,
   deleteDailyMenu,
@@ -150,6 +151,7 @@ interface AdminPanelProps {
   dailyMenus: DailyMenu[];
   orders: Order[];
   settings: RestaurantSettings;
+  ordersSyncError?: string | null;
   onRefreshOrders?: () => Promise<Order[]>;
   onNotify: (msg: string) => void;
   onExit: () => void;
@@ -166,6 +168,7 @@ export function AdminPanel({
   dailyMenus,
   orders,
   settings,
+  ordersSyncError = null,
   onRefreshOrders,
   onNotify,
   onExit
@@ -211,6 +214,39 @@ export function AdminPanel({
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
   const alertedPendingOrderIdsRef = useRef<Set<string> | null>(null);
   const soundAlertEnabledRef = useRef<boolean>(soundAlertEnabled);
+  const fadeTimersRef = useRef<number[]>([]);
+  const [freshlyArrivedOrderIds, setFreshlyArrivedOrderIds] = useState<Set<string>>(
+    () => new Set()
+  );
+
+  useEffect(() => {
+    return () => {
+      for (const timerId of fadeTimersRef.current) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, []);
+
+  const markOrdersFadeIn = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    setFreshlyArrivedOrderIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        next.add(id);
+      }
+      return next;
+    });
+    const timerId = window.setTimeout(() => {
+      setFreshlyArrivedOrderIds((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) {
+          next.delete(id);
+        }
+        return next;
+      });
+    }, 1800);
+    fadeTimersRef.current.push(timerId);
+  }, []);
 
   useEffect(() => {
     soundAlertEnabledRef.current = soundAlertEnabled;
@@ -256,11 +292,12 @@ export function AdminPanel({
     setLastSyncedAt(Date.now());
 
     if (newlyArrived.length > 0) {
+      markOrdersFadeIn(newlyArrived.map((o) => o.id));
       notifyAndAlertNewPendingOrders(newlyArrived);
       const latest = newlyArrived[0];
       onNotify(`Nuevo pedido #${latest.code} · ${latest.customer}`);
     }
-  }, [orders, onNotify, notifyAndAlertNewPendingOrders]);
+  }, [orders, onNotify, notifyAndAlertNewPendingOrders, markOrdersFadeIn]);
 
   const runOrdersRefresh = useCallback(
     async (manual = false) => {
@@ -393,6 +430,9 @@ export function AdminPanel({
     .filter((o) => o.status !== 'CANCELADO')
     .reduce((sum, o) => sum + o.total, 0);
 
+  const cloudSyncActive = isFirebaseConfigured();
+  const effectiveSyncStatus: OrdersSyncStatus = ordersSyncError ? 'error' : syncStatus;
+
   return (
     <section className="section">
       <div className="container">
@@ -415,21 +455,29 @@ export function AdminPanel({
           </button>
         </div>
 
-        <div className={`orders-live-status status-${syncStatus}`} role="status" aria-live="polite">
+        <div
+          className={`orders-live-status status-${effectiveSyncStatus}`}
+          role="status"
+          aria-live="polite"
+        >
           <div className="orders-live-info">
-            <span className={`live-dot ${syncStatus}`} aria-hidden="true" />
+            <span className={`live-dot ${effectiveSyncStatus}`} aria-hidden="true" />
             <div>
               <strong>
-                {syncStatus === 'syncing'
+                {effectiveSyncStatus === 'syncing'
                   ? 'Actualizando pedidos...'
-                  : syncStatus === 'error'
+                  : effectiveSyncStatus === 'error'
                   ? 'Error al sincronizar pedidos'
                   : autoRefreshEnabled
                   ? `Auto-refresco activo · próx. en ${secondsUntilRefresh}s`
                   : 'Auto-refresco pausado'}
               </strong>
               <span className="orders-live-meta">
-                Última actualización: {lastSyncedLabel}
+                {ordersSyncError
+                  ? `Sincronización interrumpida: ${ordersSyncError}`
+                  : cloudSyncActive
+                  ? `Nube sincronizada · Última actualización: ${lastSyncedLabel}`
+                  : `Modo local · Última actualización: ${lastSyncedLabel}`}
               </span>
             </div>
           </div>
@@ -672,15 +720,11 @@ export function AdminPanel({
             ) : (
               filteredOrders.map((order) => {
                 const meta = ORDER_STATUS_META[order.status];
+                const isNewOrder = freshlyArrivedOrderIds.has(order.id);
                 return (
                   <div
                     key={order.id}
-                    style={{
-                      background: '#fff',
-                      border: '1px solid #e8e3da',
-                      borderRadius: '14px',
-                      padding: '14px'
-                    }}
+                    className={`order-card ${isNewOrder ? 'is-new-order-fade-in' : ''}`}
                   >
                     <div
                       style={{

@@ -7,10 +7,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
@@ -23,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -143,6 +146,8 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val totalCartItems = cartState.itemCount
+                val appBarContext = LocalContext.current
+                val hasCallPhone = WhatsAppHelper.cleanDialPhone(settings.phone).isNotBlank()
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -160,7 +165,7 @@ class MainActivity : ComponentActivity() {
                                     Surface(
                                         shape = CircleShape,
                                         color = EmeraldPrimary,
-                                        border = androidx.compose.foundation.BorderStroke(1.5.dp, GoldAccent),
+                                        border = BorderStroke(1.5.dp, GoldAccent),
                                         modifier = Modifier.size(38.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -182,7 +187,8 @@ class MainActivity : ComponentActivity() {
                                                 fontFamily = FontFamily.Serif
                                             ),
                                             color = InkText,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = if (isAdmin) "PANEL DE CONTROL" else settings.tagline.uppercase(),
@@ -190,12 +196,44 @@ class MainActivity : ComponentActivity() {
                                             letterSpacing = 1.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = if (isAdmin) GoldDark else MutedText,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
                             },
                             actions = {
+                                if (hasCallPhone) {
+                                    OutlinedButton(
+                                        onClick = { WhatsAppHelper.dialPhone(appBarContext, settings.phone) },
+                                        shape = RoundedCornerShape(999.dp),
+                                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = Color.White,
+                                            contentColor = EmeraldPrimary
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .heightIn(min = 36.dp)
+                                            .padding(end = 4.dp)
+                                            .testTag("topbar_call_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Phone,
+                                            contentDescription = "Llamar al restaurante",
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Llamar al restaurante",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                                 if (isAdmin) {
                                     IconButton(
                                         onClick = { viewModel.logoutAdmin() },

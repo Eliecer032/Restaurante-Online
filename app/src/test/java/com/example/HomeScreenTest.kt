@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -13,7 +14,10 @@ import com.example.data.models.FirestoreSyncState
 import com.example.data.models.RestaurantSettings
 import com.example.ui.screens.client.HomeScreen
 import com.example.ui.theme.MyApplicationTheme
+import com.example.util.WhatsAppHelper
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,5 +74,68 @@ class HomeScreenTest {
         // Tap Add button and verify callback
         composeTestRule.onNodeWithTag("home_add_button_p1").performClick()
         assertEquals("p1", addedProductId)
+    }
+
+    @Test
+    fun `contact section renders call button when phone is configured`() {
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                HomeScreen(
+                    settings = RestaurantSettings(phone = "+57 601 555 0134"),
+                    products = emptyList(),
+                    featuredProducts = emptyList(),
+                    categories = emptyList(),
+                    selectedCategoryId = "all",
+                    dailyMenus = emptyList(),
+                    syncState = FirestoreSyncState(isLoading = false, isSyncedFromCloud = true),
+                    onSelectCategory = {},
+                    onRefresh = {},
+                    onAddToCart = {},
+                    onClickProduct = {},
+                    onNavigateToMenu = {},
+                    onOrderDailyMenu = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("home_screen_list")
+            .performScrollToNode(hasTestTag("contact_call_button"))
+        composeTestRule.onNodeWithTag("contact_call_button").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Llamar al restaurante").assertIsDisplayed()
+    }
+
+    @Test
+    fun `contact section omits call button when phone is blank`() {
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                HomeScreen(
+                    settings = RestaurantSettings(phone = "   "),
+                    products = emptyList(),
+                    featuredProducts = emptyList(),
+                    categories = emptyList(),
+                    selectedCategoryId = "all",
+                    dailyMenus = emptyList(),
+                    syncState = FirestoreSyncState(isLoading = false, isSyncedFromCloud = true),
+                    onSelectCategory = {},
+                    onRefresh = {},
+                    onAddToCart = {},
+                    onClickProduct = {},
+                    onNavigateToMenu = {},
+                    onOrderDailyMenu = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("contact_call_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun `buildDialIntent formats tel uri preserving leading plus`() {
+        val intent = WhatsAppHelper.buildDialIntent(" +57 601-555 0134 ")
+        assertNotNull(intent)
+        assertEquals(Intent.ACTION_DIAL, intent?.action)
+        assertEquals("tel:+576015550134", intent?.dataString)
+
+        assertNull(WhatsAppHelper.buildDialIntent("   "))
     }
 }

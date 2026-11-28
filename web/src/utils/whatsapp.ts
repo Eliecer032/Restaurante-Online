@@ -11,6 +11,19 @@ export function cleanPhone(phone: string): string {
   return phone.replace(/[^0-9]/g, '');
 }
 
+export function cleanDialPhone(phone: string): string {
+  const trimmed = phone.trim();
+  const hasPlus = trimmed.startsWith('+');
+  const digits = trimmed.replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  return hasPlus ? `+${digits}` : digits;
+}
+
+export function buildTelHref(phone: string): string | null {
+  const dialNumber = cleanDialPhone(phone);
+  return dialNumber ? `tel:${dialNumber}` : null;
+}
+
 export function buildOrderMessage(order: Order, currency = '$'): string {
   const lines: string[] = [
     `*NUEVO PEDIDO #${order.code}*`,

@@ -215,24 +215,30 @@ function mapOrderData(docId: string, data: Record<string, unknown>): Order {
   };
 }
 
-export function subscribeOrders(onData: (orders: Order[]) => void): () => void {
+export function subscribeOrders(
+  onData: (orders: Order[]) => void,
+  onError?: (err: string) => void
+): () => void {
   const db = getFirestoreDb();
   if (!db) {
     onData(localInitialState.orders());
     return () => {};
   }
 
-  return onSnapshot(collection(db, 'orders'), (snapshot) => {
-    if (snapshot.empty) {
+  return onSnapshot(
+    collection(db, 'orders'),
+    (snapshot) => {
+      const list: Order[] = snapshot.docs
+        .map((d) => mapOrderData(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      saveLocalData(STORAGE_KEYS.orders, list);
+      onData(list);
+    },
+    (err) => {
+      onError?.(err.message);
       onData(localInitialState.orders());
-      return;
     }
-    const list: Order[] = snapshot.docs
-      .map((d) => mapOrderData(d.id, d.data() as Record<string, unknown>))
-      .sort((a, b) => b.createdAt - a.createdAt);
-    saveLocalData(STORAGE_KEYS.orders, list);
-    onData(list);
-  });
+  );
 }
 
 export async function refreshOrdersOnce(): Promise<Order[]> {
@@ -241,9 +247,6 @@ export async function refreshOrdersOnce(): Promise<Order[]> {
     return localInitialState.orders();
   }
   const snapshot = await getDocs(collection(db, 'orders'));
-  if (snapshot.empty) {
-    return localInitialState.orders();
-  }
   const list: Order[] = snapshot.docs
     .map((d) => mapOrderData(d.id, d.data() as Record<string, unknown>))
     .sort((a, b) => b.createdAt - a.createdAt);
@@ -463,10 +466,15 @@ export async function updateOrderStatus(
 
   const db = getFirestoreDb();
   if (db) {
-    await updateDoc(doc(db, 'orders', orderId), {
-      status,
-      statusHistory: nextHistory
-    });
+    await setDoc(
+      doc(db, 'orders', orderId),
+      {
+        ...(target ?? { id: orderId }),
+        status,
+        statusHistory: nextHistory
+      },
+      { merge: true }
+    );
   }
 }
 

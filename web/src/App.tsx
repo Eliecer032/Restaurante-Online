@@ -53,6 +53,7 @@ export function App() {
   const [adminOpen, setAdminOpen] = useState(false);
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [ordersSyncError, setOrdersSyncError] = useState<string | null>(null);
 
   const cart = useCart();
 
@@ -86,7 +87,15 @@ export function App() {
     );
     const unsubCategories = subscribeCategories(setCategories);
     const unsubMenus = subscribeDailyMenus(setDailyMenus);
-    const unsubOrders = subscribeOrders(setOrders);
+    const unsubOrders = subscribeOrders(
+      (list) => {
+        setOrders(list);
+        setOrdersSyncError(null);
+      },
+      (err) => {
+        setOrdersSyncError(err);
+      }
+    );
     const unsubSettings = subscribeSettings(setSettings);
 
     return () => {
@@ -146,6 +155,7 @@ export function App() {
             dailyMenus={dailyMenus}
             orders={orders}
             settings={settings}
+            ordersSyncError={ordersSyncError}
             onRefreshOrders={handleRefreshOrders}
             onNotify={notify}
             onExit={() => setAdminOpen(false)}
@@ -205,6 +215,7 @@ export function App() {
             cartItems: cart.items,
             deliveryCost: settings.deliveryCost
           });
+          setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
           openWhatsApp(
             settings.whatsapp,
             buildOrderMessage(order, settings.currency)

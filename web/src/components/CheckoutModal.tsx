@@ -68,6 +68,12 @@ export function CheckoutModal({
         paymentMethod,
         notes: notes.trim()
       });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo registrar el pedido. Verifica tu conexión e inténtalo de nuevo.'
+      );
     } finally {
       setSubmitting(false);
     }

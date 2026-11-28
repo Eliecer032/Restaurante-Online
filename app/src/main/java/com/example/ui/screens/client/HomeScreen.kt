@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -356,10 +357,41 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                val contactContext = LocalContext.current
+                val hasCallPhone = WhatsAppHelper.cleanDialPhone(settings.phone).isNotBlank()
+
                 InfoDetailCard(
                     icon = Icons.Default.Phone,
                     title = "Contacto",
-                    description = "${settings.phone}\nWhatsApp: ${settings.whatsapp}"
+                    description = "${settings.phone}\nWhatsApp: ${settings.whatsapp}",
+                    action = if (hasCallPhone) {
+                        {
+                            Button(
+                                onClick = { WhatsAppHelper.dialPhone(contactContext, settings.phone) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = EmeraldPrimary,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("contact_call_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Phone,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Llamar al restaurante",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    } else null
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -602,7 +634,8 @@ fun HeroBanner(
 fun InfoDetailCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    description: String
+    description: String,
+    action: (@Composable () -> Unit)? = null
 ) {
     Card(
         modifier = Modifier
@@ -628,7 +661,7 @@ fun InfoDetailCard(
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -641,6 +674,10 @@ fun InfoDetailCard(
                     color = MutedText,
                     lineHeight = 18.sp
                 )
+                if (action != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    action()
+                }
             }
         }
     }

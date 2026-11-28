@@ -1,37 +1,55 @@
 import { Clock, CreditCard, MapPin, Phone, Truck } from 'lucide-react';
 import type { RestaurantSettings } from '../types/models';
-import { formatMoney } from '../utils/whatsapp';
+import { buildTelHref, formatMoney } from '../utils/whatsapp';
 
 interface AboutSectionProps {
   settings: RestaurantSettings;
 }
 
 export function AboutSection({ settings }: AboutSectionProps) {
+  const telHref = buildTelHref(settings.phone);
+
   const cards = [
     {
       icon: <Clock size={18} />,
       title: 'Horarios de atención',
-      text: settings.hours
+      text: settings.hours,
+      action: null
     },
     {
       icon: <MapPin size={18} />,
       title: 'Dirección',
-      text: settings.address
+      text: settings.address,
+      action: null
     },
     {
       icon: <Phone size={18} />,
       title: 'Contacto',
-      text: `${settings.phone} · WhatsApp: ${settings.whatsapp}`
+      text: `${settings.phone} · WhatsApp: ${settings.whatsapp}`,
+      action: telHref ? (
+        <div className="info-card-actions">
+          <a
+            href={telHref}
+            className="btn btn-emerald btn-sm"
+            aria-label={`Llamar al restaurante (${settings.phone})`}
+          >
+            <Phone size={14} />
+            <span>Llamar al restaurante</span>
+          </a>
+        </div>
+      ) : null
     },
     {
       icon: <Truck size={18} />,
       title: 'Domicilios',
-      text: `Costo: ${formatMoney(settings.deliveryCost, settings.currency)} · 35-50 min.`
+      text: `Costo: ${formatMoney(settings.deliveryCost, settings.currency)} · 35-50 min.`,
+      action: null
     },
     {
       icon: <CreditCard size={18} />,
       title: 'Métodos de pago',
-      text: settings.payments.join(' · ')
+      text: settings.payments.join(' · '),
+      action: null
     }
   ];
 
@@ -48,11 +66,12 @@ export function AboutSection({ settings }: AboutSectionProps) {
           {cards.map((card) => (
             <div key={card.title} className="info-card">
               <div className="info-icon">{card.icon}</div>
-              <div>
+              <div className="info-card-body">
                 <h3 style={{ fontSize: '1rem', marginBottom: '4px' }}>{card.title}</h3>
                 <p style={{ margin: 0, color: '#6f7a74', fontSize: '0.86rem' }}>
                   {card.text}
                 </p>
+                {card.action}
               </div>
             </div>
           ))}

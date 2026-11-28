@@ -1,5 +1,8 @@
 package com.example.ui.screens.admin
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -77,6 +82,8 @@ import com.example.util.WhatsAppHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,6 +107,26 @@ fun AdminOrdersScreen(
     var startDateMillis by remember { mutableStateOf<Long?>(null) }
     var endDateMillis by remember { mutableStateOf<Long?>(null) }
     var showDateRangeDialog by remember { mutableStateOf(false) }
+    var knownOrderIds by remember { mutableStateOf<Set<String>?>(null) }
+    var freshlyArrivedOrderIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    LaunchedEffect(orders) {
+        val currentIds = orders.map { it.id }.toSet()
+        val previous = knownOrderIds
+        if (previous == null) {
+            knownOrderIds = currentIds
+            return@LaunchedEffect
+        }
+        val newIds = currentIds.filterNot { it in previous }.toSet()
+        knownOrderIds = currentIds
+        if (newIds.isNotEmpty()) {
+            freshlyArrivedOrderIds = freshlyArrivedOrderIds + newIds
+            launch {
+                delay(1800L)
+                freshlyArrivedOrderIds = freshlyArrivedOrderIds - newIds
+            }
+        }
+    }
 
     val dateFilteredOrders = remember(orders, startDateMillis, endDateMillis) {
         OrderDateFilter.filterOrdersByDateRange(orders, startDateMillis, endDateMillis)
@@ -455,6 +482,7 @@ fun AdminOrdersScreen(
                     AdminOrderCard(
                         order = order,
                         currency = currency,
+                        isNewArrival = freshlyArrivedOrderIds.contains(order.id),
                         onClick = { onClickOrder(order) },
                         onPrint = { onPrintOrder(order) },
                         onQuickConfirm = { onStatusChange(order.id, OrderStatus.CONFIRMADO) },
@@ -516,18 +544,51 @@ fun AdminOrdersScreen(
 fun AdminOrderCard(
     order: Order,
     currency: String,
+    isNewArrival: Boolean = false,
     onClick: () -> Unit,
     onPrint: () -> Unit,
     onQuickConfirm: () -> Unit,
     onQuickCancel: () -> Unit
 ) {
     val sdf = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+    val alphaAnim = remember(order.id) { Animatable(if (isNewArrival) 0f else 1f) }
+    val offsetYAnim = remember(order.id) { Animatable(if (isNewArrival) -18f else 0f) }
+
+    LaunchedEffect(isNewArrival) {
+        if (isNewArrival) {
+            alphaAnim.snapTo(0f)
+            offsetYAnim.snapTo(-18f)
+            launch {
+                alphaAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                offsetYAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
+                )
+            }
+        } else {
+            alphaAnim.snapTo(1f)
+            offsetYAnim.snapTo(0f)
+        }
+    }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                alpha = alphaAnim.value
+                translationY = offsetYAnim.value
+            }
             .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
+            .border(
+                width = if (isNewArrival) 1.5.dp else 1.dp,
+                color = if (isNewArrival) GoldAccent else CardBorder,
+                shape = RoundedCornerShape(16.dp)
+            )
             .clickable { onClick() }
             .testTag("admin_order_card_${order.id}"),
         colors = CardDefaults.cardColors(containerColor = CreamSurface)

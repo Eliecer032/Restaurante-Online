@@ -1,6 +1,7 @@
-import { Menu, ShieldCheck, ShoppingCart, X } from 'lucide-react';
+import { Menu, Phone, ShieldCheck, ShoppingCart, X } from 'lucide-react';
 import { useState } from 'react';
 import type { RestaurantSettings } from '../types/models';
+import { buildTelHref } from '../utils/whatsapp';
 
 interface TopNavbarProps {
   settings: RestaurantSettings;
@@ -18,6 +19,7 @@ export function TopNavbar({
   onToggleAdmin
 }: TopNavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const telHref = buildTelHref(settings.phone);
 
   return (
     <header className="topbar">
@@ -47,6 +49,17 @@ export function TopNavbar({
         </nav>
 
         <div className="nav-actions">
+          {telHref && (
+            <a
+              href={telHref}
+              className="call-nav-btn"
+              aria-label={`Llamar al restaurante (${settings.phone})`}
+              title={`Llamar al ${settings.phone}`}
+            >
+              <Phone size={15} />
+              <span>Llamar al restaurante</span>
+            </a>
+          )}
           {!isAdmin && (
             <button
               type="button"
@@ -92,6 +105,16 @@ export function TopNavbar({
           <a href="#nosotros" onClick={() => setMobileOpen(false)}>
             Información del restaurante
           </a>
+          {telHref && (
+            <a
+              href={telHref}
+              className="mobile-call-link"
+              onClick={() => setMobileOpen(false)}
+            >
+              <Phone size={16} />
+              <span>Llamar al restaurante ({settings.phone})</span>
+            </a>
+          )}
           <button
             type="button"
             onClick={() => {
