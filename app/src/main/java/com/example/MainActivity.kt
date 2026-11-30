@@ -7,6 +7,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -106,6 +111,7 @@ class MainActivity : ComponentActivity() {
                 val isRefreshingOrders by viewModel.isRefreshingOrders.collectAsStateWithLifecycle()
                 val lastOrdersSyncedAt by viewModel.lastOrdersSyncedAt.collectAsStateWithLifecycle()
                 val secondsUntilOrdersRefresh by viewModel.secondsUntilOrdersRefresh.collectAsStateWithLifecycle()
+                val incomingOrderAlerts by viewModel.incomingOrderAlerts.collectAsStateWithLifecycle()
 
                 var currentTab by remember { mutableStateOf(MainTab.HOME) }
 
@@ -410,13 +416,42 @@ class MainActivity : ComponentActivity() {
                                             selected = adminSection == section,
                                             onClick = { viewModel.setAdminSection(section) },
                                             text = {
+                                                val badgeSuffix = if (section == AdminSection.ORDERS && incomingOrderAlerts.isNotEmpty()) {
+                                                    " (+${incomingOrderAlerts.size})"
+                                                } else ""
                                                 Text(
-                                                    text = section.title,
+                                                    text = "${section.title}$badgeSuffix",
                                                     fontWeight = if (adminSection == section) FontWeight.Bold else FontWeight.Normal,
                                                     fontSize = 12.sp
                                                 )
                                             },
                                             modifier = Modifier.testTag("admin_subtab_${section.name.lowercase()}")
+                                        )
+                                    }
+                                }
+
+                                AnimatedVisibility(
+                                    visible = incomingOrderAlerts.isNotEmpty(),
+                                    enter = fadeIn() + expandVertically(),
+                                    exit = fadeOut() + shrinkVertically()
+                                ) {
+                                    incomingOrderAlerts.firstOrNull()?.let { alertOrder ->
+                                        AdminIncomingOrderBanner(
+                                            alertOrder = alertOrder,
+                                            totalAlerts = incomingOrderAlerts.size,
+                                            currency = settings.currency,
+                                            onView = {
+                                                viewModel.setAdminSection(AdminSection.ORDERS)
+                                                selectedOrderForDetail = alertOrder
+                                                viewModel.dismissIncomingOrderAlert(alertOrder.id)
+                                            },
+                                            onConfirm = {
+                                                viewModel.updateOrderStatus(alertOrder.id, OrderStatus.CONFIRMADO)
+                                                viewModel.dismissIncomingOrderAlert(alertOrder.id)
+                                            },
+                                            onDismiss = {
+                                                viewModel.dismissIncomingOrderAlert(alertOrder.id)
+                                            }
                                         )
                                     }
                                 }
@@ -451,6 +486,7 @@ class MainActivity : ComponentActivity() {
                                         AdminOrdersScreen(
                                             orders = orders,
                                             currency = settings.currency,
+                                            tableCount = settings.tableCount,
                                             onStatusChange = { id, st -> viewModel.updateOrderStatus(id, st) },
                                             onClickOrder = { selectedOrderForDetail = it },
                                             onPrintOrder = { selectedOrderForTicket = it },
@@ -611,12 +647,14 @@ class MainActivity : ComponentActivity() {
                     CheckoutDialog(
                         cartItems = cart,
                         settings = settings,
+                        orders = orders,
                         onDismiss = { showCheckoutDialog = false },
-                        onSubmit = { name, phone, deliveryType, address, payment, notes ->
+                        onSubmit = { name, phone, deliveryType, tableNumber, address, payment, notes ->
                             viewModel.checkoutOrder(
                                 customer = name,
                                 phone = phone,
                                 deliveryType = deliveryType,
+                                tableNumber = tableNumber,
                                 address = address,
                                 paymentMethod = payment,
                                 notes = notes,
@@ -723,6 +761,129 @@ class MainActivity : ComponentActivity() {
                             showDailyMenuEditDialog = false
                         }
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AdminIncomingOrderBanner(
+    alertOrder: Order,
+    totalAlerts: Int,
+    currency: String,
+    onView: () -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val serviceText = when (alertOrder.deliveryType) {
+        "mesa" -> if ((alertOrder.tableNumber ?: 0) > 0) "Mesa #${alertOrder.tableNumber}" else "En mesa"
+        "recoger" -> "Recoger"
+        else -> "Domicilio"
+    }
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.5.dp, GoldAccent),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E8)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("admin_firestore_alert_banner")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(EmeraldPrimary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsActive,
+                            contentDescription = "Nuevo pedido recibido",
+                            tint = GoldAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (totalAlerts > 1) {
+                                "¡$totalAlerts nuevos pedidos desde Firestore!"
+                            } else {
+                                "¡Nuevo pedido recibido desde Firestore!"
+                            },
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = EmeraldPrimary
+                        )
+                        Text(
+                            text = "#${alertOrder.code} · ${alertOrder.customer} · $serviceText · ${WhatsAppHelper.formatMoney(alertOrder.total, currency)}",
+                            fontSize = 12.sp,
+                            color = InkText,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("admin_alert_dismiss_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Descartar alerta",
+                        tint = MutedText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onView,
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("admin_alert_view_button")
+                ) {
+                    Text("Ver pedido", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = EmeraldPrimary)
+                }
+
+                if (alertOrder.status == OrderStatus.PENDIENTE) {
+                    Button(
+                        onClick = onConfirm,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldPrimary,
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("admin_alert_confirm_button")
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Confirmar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

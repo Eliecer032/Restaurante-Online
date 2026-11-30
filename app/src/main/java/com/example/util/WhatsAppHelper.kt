@@ -59,7 +59,15 @@ object WhatsAppHelper {
         sb.append("*NUEVO PEDIDO #${order.code}*\n")
         sb.append("👤 Cliente: ${order.customer}\n")
         sb.append("📞 Teléfono: ${order.phone}\n")
-        sb.append("🛵 Entrega: ${if (order.deliveryType == "domicilio") "Domicilio" else "Recoger en el restaurante"}\n")
+        val deliveryLabel = when (order.deliveryType) {
+            "domicilio" -> "Domicilio"
+            "mesa" -> if ((order.tableNumber ?: 0) > 0) "En mesa (Mesa #${order.tableNumber})" else "En mesa"
+            else -> "Recoger en el restaurante"
+        }
+        sb.append("🛵 Entrega: $deliveryLabel\n")
+        if (order.deliveryType == "mesa" && (order.tableNumber ?: 0) > 0) {
+            sb.append("🍽️ Mesa: #${order.tableNumber}\n")
+        }
         if (order.deliveryType == "domicilio") {
             sb.append("📍 Dirección: ${order.address}\n")
         }

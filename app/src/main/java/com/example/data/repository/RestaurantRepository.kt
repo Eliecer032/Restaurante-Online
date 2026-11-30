@@ -20,12 +20,17 @@ import com.example.data.models.OrderStatus
 import com.example.data.models.OrderStatusChange
 import com.example.data.models.Product
 import com.example.data.models.RestaurantSettings
+import com.google.firebase.firestore.DocumentChange
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -43,6 +48,12 @@ class RestaurantRepository(
 
     private val _syncState = MutableStateFlow(FirestoreSyncState())
     val syncState: StateFlow<FirestoreSyncState> = _syncState.asStateFlow()
+
+    private val _incomingFirestoreOrders = MutableSharedFlow<List<Order>>(extraBufferCapacity = 16)
+    val incomingFirestoreOrders: SharedFlow<List<Order>> = _incomingFirestoreOrders.asSharedFlow()
+
+    private val knownFirestoreOrderIds = mutableSetOf<String>()
+    private var initialOrdersSnapshotDone = false
 
     private val firestore: FirebaseFirestore? = try {
         if (context != null) {
@@ -92,30 +103,7 @@ class RestaurantRepository(
                 }
                 if (snapshot != null && snapshot.exists()) {
                     val data = snapshot.data ?: return@addSnapshotListener
-                    val paymentsList = (data["payments"] as? List<*>)?.mapNotNull { it?.toString() }
-                        ?: listOf("Efectivo", "Nequi", "Tarjeta débito/crédito")
-                    val settings = RestaurantSettings(
-                        name = data["name"] as? String ?: "Restaurante Online",
-                        tagline = data["tagline"] as? String ?: "Cocina de autor con alma casera",
-                        description = data["description"] as? String ?: "",
-                        logo = data["logo"] as? String ?: "",
-                        heroImage = data["heroImage"] as? String ?: "",
-                        aboutImage = data["aboutImage"] as? String ?: "",
-                        phone = data["phone"] as? String ?: "",
-                        whatsapp = (data["whatsapp"] as? String)
-                            ?.takeIf { it.isNotBlank() && it != "573001234567" }
-                            ?: "+573005199637",
-                        address = data["address"] as? String ?: "",
-                        hours = data["hours"] as? String ?: "",
-                        email = data["email"] as? String ?: "",
-                        deliveryCost = (data["deliveryCost"] as? Number)?.toDouble() ?: 6000.0,
-                        currency = data["currency"] as? String ?: "$",
-                        payments = paymentsList,
-                        instagram = data["instagram"] as? String ?: "",
-                        facebook = data["facebook"] as? String ?: "",
-                        tiktok = data["tiktok"] as? String ?: "",
-                        adminPin = data["adminPin"] as? String ?: "2398"
-                    )
+                    val settings = parseSettingsMap(data)
                     CoroutineScope(Dispatchers.IO).launch {
                         dao.insertSettings(SettingsEntity.fromDomain(settings))
                     }
@@ -192,6 +180,8 @@ class RestaurantRepository(
                             val image = doc.getString("image") ?: ""
                             val active = doc.getBoolean("active") ?: true
                             val featured = doc.getBoolean("featured") ?: false
+                            val stock = (doc.get("stock") as? Number)?.toInt()?.coerceAtLeast(0)
+                            val lowStockThreshold = ((doc.get("lowStockThreshold") as? Number)?.toInt() ?: 5).coerceAtLeast(1)
                             Product(
                                 id = id,
                                 name = name,
@@ -201,7 +191,9 @@ class RestaurantRepository(
                                 ingredients = ingredients,
                                 image = image,
                                 active = active,
-                                featured = featured
+                                featured = featured,
+                                stock = stock,
+                                lowStockThreshold = lowStockThreshold
                             )
                         }
                         CoroutineScope(Dispatchers.IO).launch {
@@ -273,83 +265,150 @@ class RestaurantRepository(
                     Log.e(TAG, "Error listening to cloud orders: ${error.message}")
                     return@addSnapshotListener
                 }
-                if (snapshot != null && !snapshot.isEmpty) {
-                    val ordersList = snapshot.documents.mapNotNull { doc ->
-                        val id = doc.getString("id") ?: doc.id
-                        val code = doc.getString("code") ?: "0000"
-                        val customer = doc.getString("customer") ?: ""
-                        val phone = doc.getString("phone") ?: ""
-                        val deliveryType = doc.getString("deliveryType") ?: "domicilio"
-                        val address = doc.getString("address") ?: ""
-                        val paymentMethod = doc.getString("paymentMethod") ?: ""
-                        val notes = doc.getString("notes") ?: ""
-                        val subtotal = (doc.get("subtotal") as? Number)?.toDouble() ?: 0.0
-                        val deliveryCost = (doc.get("deliveryCost") as? Number)?.toDouble() ?: 0.0
-                        val total = (doc.get("total") as? Number)?.toDouble() ?: 0.0
-                        val statusStr = doc.getString("status") ?: "PENDIENTE"
-                        val status = OrderStatus.fromString(statusStr)
-                        val createdAt = (doc.get("createdAt") as? Number)?.toLong() ?: System.currentTimeMillis()
-
-                        val itemsRaw = doc.get("items") as? List<*> ?: emptyList<Any>()
-                        val items = itemsRaw.mapNotNull { itemMap ->
-                            if (itemMap is Map<*, *>) {
-                                OrderItem(
-                                    id = itemMap["id"]?.toString() ?: "",
-                                    name = itemMap["name"]?.toString() ?: "",
-                                    price = (itemMap["price"] as? Number)?.toDouble() ?: 0.0,
-                                    quantity = (itemMap["quantity"] as? Number)?.toInt() ?: 1
-                                )
-                            } else null
+                if (snapshot != null) {
+                    val ordersList = snapshot.documents.map { doc -> parseOrderDocument(doc) }
+                    val addedOrders = if (!initialOrdersSnapshotDone) {
+                        knownFirestoreOrderIds.clear()
+                        knownFirestoreOrderIds.addAll(ordersList.map { it.id })
+                        initialOrdersSnapshotDone = true
+                        emptyList()
+                    } else {
+                        val addedIds = snapshot.documentChanges
+                            .filter { it.type == DocumentChange.Type.ADDED }
+                            .map { it.document.id }
+                            .toSet()
+                        val discovered = ordersList.filter { order ->
+                            (addedIds.contains(order.id) || !knownFirestoreOrderIds.contains(order.id)) &&
+                                !knownFirestoreOrderIds.contains(order.id)
                         }
-
-                        val historyRaw = doc.get("statusHistory") as? List<*> ?: emptyList<Any>()
-                        val statusHistory = historyRaw.mapNotNull { hMap ->
-                            if (hMap is Map<*, *>) {
-                                OrderStatusChange(
-                                    status = OrderStatus.fromString(hMap["status"]?.toString() ?: "PENDIENTE"),
-                                    changedAt = (hMap["changedAt"] as? Number)?.toLong() ?: createdAt
-                                )
-                            } else null
-                        }.ifEmpty {
-                            if (status == OrderStatus.PENDIENTE) {
-                                listOf(OrderStatusChange(OrderStatus.PENDIENTE, createdAt))
-                            } else {
-                                listOf(
-                                    OrderStatusChange(OrderStatus.PENDIENTE, createdAt),
-                                    OrderStatusChange(status, createdAt)
-                                )
-                            }
-                        }
-
-                        Order(
-                            id = id,
-                            code = code,
-                            customer = customer,
-                            phone = phone,
-                            deliveryType = deliveryType,
-                            address = address,
-                            paymentMethod = paymentMethod,
-                            notes = notes,
-                            items = items,
-                            subtotal = subtotal,
-                            deliveryCost = deliveryCost,
-                            total = total,
-                            status = status,
-                            createdAt = createdAt,
-                            statusHistory = statusHistory
-                        )
+                        knownFirestoreOrderIds.clear()
+                        knownFirestoreOrderIds.addAll(ordersList.map { it.id })
+                        discovered
                     }
+
                     CoroutineScope(Dispatchers.IO).launch {
-                        dao.insertOrders(ordersList.map { OrderEntity.fromDomain(it) })
+                        if (!snapshot.isEmpty || !snapshot.metadata.isFromCache) {
+                            dao.replaceOrders(ordersList.map { OrderEntity.fromDomain(it) })
+                        }
+                        if (addedOrders.isNotEmpty()) {
+                            _incomingFirestoreOrders.emit(addedOrders)
+                        }
                     }
                 }
             }
+    }
+
+    private fun parseSettingsMap(data: Map<String, Any>): RestaurantSettings {
+        val paymentsList = (data["payments"] as? List<*>)?.mapNotNull { it?.toString() }
+            ?: listOf("Efectivo", "Nequi", "Tarjeta débito/crédito")
+        val rawTableCount = (data["tableCount"] as? Number)?.toInt() ?: 10
+        return RestaurantSettings(
+            name = data["name"] as? String ?: "Restaurante Online",
+            tagline = data["tagline"] as? String ?: "Cocina de autor con alma casera",
+            description = data["description"] as? String ?: "",
+            logo = data["logo"] as? String ?: "",
+            heroImage = data["heroImage"] as? String ?: "",
+            aboutImage = data["aboutImage"] as? String ?: "",
+            phone = data["phone"] as? String ?: "",
+            whatsapp = (data["whatsapp"] as? String)
+                ?.takeIf { it.isNotBlank() && it != "573001234567" }
+                ?: "+573005199637",
+            address = data["address"] as? String ?: "",
+            hours = data["hours"] as? String ?: "",
+            email = data["email"] as? String ?: "",
+            deliveryCost = (data["deliveryCost"] as? Number)?.toDouble() ?: 6000.0,
+            currency = data["currency"] as? String ?: "$",
+            payments = paymentsList,
+            instagram = data["instagram"] as? String ?: "",
+            facebook = data["facebook"] as? String ?: "",
+            tiktok = data["tiktok"] as? String ?: "",
+            adminPin = data["adminPin"] as? String ?: "2398",
+            tableCount = rawTableCount.coerceIn(0, 200)
+        )
+    }
+
+    private fun parseOrderDocument(doc: DocumentSnapshot): Order {
+        val id = doc.getString("id") ?: doc.id
+        val code = doc.getString("code") ?: "0000"
+        val customer = doc.getString("customer") ?: ""
+        val phone = doc.getString("phone") ?: ""
+        val rawDeliveryType = doc.getString("deliveryType") ?: "domicilio"
+        val deliveryType = when (rawDeliveryType) {
+            "mesa", "recoger", "domicilio" -> rawDeliveryType
+            else -> "domicilio"
+        }
+        val tableNumber = (doc.get("tableNumber") as? Number)?.toInt()?.takeIf { it > 0 }
+        val address = doc.getString("address") ?: ""
+        val paymentMethod = doc.getString("paymentMethod") ?: ""
+        val notes = doc.getString("notes") ?: ""
+        val subtotal = (doc.get("subtotal") as? Number)?.toDouble() ?: 0.0
+        val deliveryCost = (doc.get("deliveryCost") as? Number)?.toDouble() ?: 0.0
+        val total = (doc.get("total") as? Number)?.toDouble() ?: 0.0
+        val statusStr = doc.getString("status") ?: "PENDIENTE"
+        val status = OrderStatus.fromString(statusStr)
+        val createdAt = (doc.get("createdAt") as? Number)?.toLong() ?: System.currentTimeMillis()
+
+        val itemsRaw = doc.get("items") as? List<*> ?: emptyList<Any>()
+        val items = itemsRaw.mapNotNull { itemMap ->
+            if (itemMap is Map<*, *>) {
+                OrderItem(
+                    id = itemMap["id"]?.toString() ?: "",
+                    name = itemMap["name"]?.toString() ?: "",
+                    price = (itemMap["price"] as? Number)?.toDouble() ?: 0.0,
+                    quantity = (itemMap["quantity"] as? Number)?.toInt() ?: 1
+                )
+            } else null
+        }
+
+        val historyRaw = doc.get("statusHistory") as? List<*> ?: emptyList<Any>()
+        val statusHistory = historyRaw.mapNotNull { hMap ->
+            if (hMap is Map<*, *>) {
+                OrderStatusChange(
+                    status = OrderStatus.fromString(hMap["status"]?.toString() ?: "PENDIENTE"),
+                    changedAt = (hMap["changedAt"] as? Number)?.toLong() ?: createdAt
+                )
+            } else null
+        }.ifEmpty {
+            if (status == OrderStatus.PENDIENTE) {
+                listOf(OrderStatusChange(OrderStatus.PENDIENTE, createdAt))
+            } else {
+                listOf(
+                    OrderStatusChange(OrderStatus.PENDIENTE, createdAt),
+                    OrderStatusChange(status, createdAt)
+                )
+            }
+        }
+
+        return Order(
+            id = id,
+            code = code,
+            customer = customer,
+            phone = phone,
+            deliveryType = deliveryType,
+            tableNumber = tableNumber,
+            address = address,
+            paymentMethod = paymentMethod,
+            notes = notes,
+            items = items,
+            subtotal = subtotal,
+            deliveryCost = deliveryCost,
+            total = total,
+            status = status,
+            createdAt = createdAt,
+            statusHistory = statusHistory
+        )
     }
 
     suspend fun refreshFromFirestore() = withContext(Dispatchers.IO) {
         val fs = firestore ?: return@withContext
         _syncState.value = _syncState.value.copy(isLoading = true, errorMessage = null)
         try {
+            val settingsSnap = fs.collection("settings").document("general").get().await()
+            val settingsData = settingsSnap.data
+            if (settingsSnap.exists() && settingsData != null) {
+                dao.insertSettings(SettingsEntity.fromDomain(parseSettingsMap(settingsData)))
+            }
+
             val catSnapshot = fs.collection("categories").get().await()
             if (!catSnapshot.isEmpty) {
                 val categories = catSnapshot.documents.mapNotNull { doc ->
@@ -373,6 +432,8 @@ class RestaurantRepository(
                     val image = doc.getString("image") ?: ""
                     val active = doc.getBoolean("active") ?: true
                     val featured = doc.getBoolean("featured") ?: false
+                    val stock = (doc.get("stock") as? Number)?.toInt()?.coerceAtLeast(0)
+                    val lowStockThreshold = ((doc.get("lowStockThreshold") as? Number)?.toInt() ?: 5).coerceAtLeast(1)
                     Product(
                         id = id,
                         name = name,
@@ -382,18 +443,38 @@ class RestaurantRepository(
                         ingredients = ingredients,
                         image = image,
                         active = active,
-                        featured = featured
+                        featured = featured,
+                        stock = stock,
+                        lowStockThreshold = lowStockThreshold
                     )
                 }
                 dao.replaceProducts(products.map { ProductEntity.fromDomain(it) })
             }
+
+            val ordersSnapshot = fs.collection("orders").get().await()
+            val ordersList = ordersSnapshot.documents.map { doc -> parseOrderDocument(doc) }
+            val discovered = if (initialOrdersSnapshotDone) {
+                ordersList.filter { !knownFirestoreOrderIds.contains(it.id) }
+            } else {
+                initialOrdersSnapshotDone = true
+                emptyList()
+            }
+            knownFirestoreOrderIds.clear()
+            knownFirestoreOrderIds.addAll(ordersList.map { it.id })
+            if (!ordersSnapshot.isEmpty || !ordersSnapshot.metadata.isFromCache) {
+                dao.replaceOrders(ordersList.map { OrderEntity.fromDomain(it) })
+            }
+            if (discovered.isNotEmpty()) {
+                _incomingFirestoreOrders.emit(discovered)
+            }
+
             _syncState.value = FirestoreSyncState(
                 isLoading = false,
                 isSyncedFromCloud = true,
                 errorMessage = null
             )
         } catch (e: Exception) {
-            Log.e(TAG, "Error refreshing menu from Firestore: ${e.message}")
+            Log.e(TAG, "Error refreshing from Firestore: ${e.message}")
             _syncState.value = FirestoreSyncState(
                 isLoading = false,
                 isSyncedFromCloud = false,
@@ -465,6 +546,7 @@ class RestaurantRepository(
         customer: String,
         phone: String,
         deliveryType: String,
+        tableNumber: Int? = null,
         address: String,
         paymentMethod: String,
         notes: String,
@@ -477,6 +559,12 @@ class RestaurantRepository(
         val orderId = "ord_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}"
         val randomSuffix = (1000..9999).random()
         val code = String.format("%04d", randomSuffix)
+        val validTableNumber = if (deliveryType == "mesa") tableNumber?.takeIf { it > 0 } else null
+        val resolvedAddress = when (deliveryType) {
+            "domicilio" -> address
+            "mesa" -> if (validTableNumber != null) "Mesa #$validTableNumber" else "En mesa"
+            else -> "Recoge en el restaurante"
+        }
 
         val now = System.currentTimeMillis()
         val order = Order(
@@ -485,7 +573,8 @@ class RestaurantRepository(
             customer = customer,
             phone = phone,
             deliveryType = deliveryType,
-            address = if (deliveryType == "domicilio") address else "Recoge en el restaurante",
+            tableNumber = validTableNumber,
+            address = resolvedAddress,
             paymentMethod = paymentMethod,
             notes = notes,
             items = items.map {
@@ -504,6 +593,7 @@ class RestaurantRepository(
             statusHistory = listOf(OrderStatusChange(OrderStatus.PENDIENTE, now))
         )
 
+        knownFirestoreOrderIds.add(order.id)
         dao.insertOrder(OrderEntity.fromDomain(order))
         clearCart()
         pushOrderToFirestore(order)
@@ -658,7 +748,8 @@ class RestaurantRepository(
                 "instagram" to settings.instagram,
                 "facebook" to settings.facebook,
                 "tiktok" to settings.tiktok,
-                "adminPin" to settings.adminPin
+                "adminPin" to settings.adminPin,
+                "tableCount" to settings.tableCount.coerceIn(0, 200)
             )
             fs.collection("settings").document("general").set(map).await()
         } catch (e: Exception) {
@@ -692,7 +783,9 @@ class RestaurantRepository(
                 "ingredients" to product.ingredients,
                 "image" to product.image,
                 "active" to product.active,
-                "featured" to product.featured
+                "featured" to product.featured,
+                "stock" to product.stock?.coerceAtLeast(0),
+                "lowStockThreshold" to product.effectiveLowStockThreshold()
             )
             fs.collection("products").document(product.id).set(map).await()
         } catch (e: Exception) {
@@ -746,6 +839,7 @@ class RestaurantRepository(
                 "customer" to order.customer,
                 "phone" to order.phone,
                 "deliveryType" to order.deliveryType,
+                "tableNumber" to order.tableNumber,
                 "address" to order.address,
                 "paymentMethod" to order.paymentMethod,
                 "notes" to order.notes,

@@ -2,6 +2,8 @@ package com.example.ui.screens.admin
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -59,6 +61,7 @@ fun AdminSettingsScreen(
 
     var adminPin by remember(settings) { mutableStateOf(settings.adminPin) }
     var showPin by remember { mutableStateOf(false) }
+    var tableCountText by remember(settings) { mutableStateOf(settings.tableCount.toString()) }
 
     var savedNotice by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
@@ -99,7 +102,8 @@ fun AdminSettingsScreen(
                                 heroImage = heroImage.trim(),
                                 aboutImage = aboutImage.trim(),
                                 logo = logo.trim(),
-                                adminPin = adminPin.trim().ifBlank { "2398" }
+                                adminPin = adminPin.trim().ifBlank { "2398" },
+                                tableCount = (tableCountText.toIntOrNull() ?: settings.tableCount).coerceIn(0, 200)
                             )
                             onSaveSettings(updated)
                             savedNotice = true
@@ -331,6 +335,115 @@ fun AdminSettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("settings_payment_input")
                     )
+                }
+            }
+
+            // 3b. Mesas Numeradas del Restaurante
+            val parsedTableCount = (tableCountText.toIntOrNull() ?: 0).coerceIn(0, 200)
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Restaurant, contentDescription = null, tint = EmeraldPrimary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "Mesas del Restaurante",
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                    Text(
+                        text = "Define cuántas mesas numeradas tiene el restaurante (1 a N) para que los clientes puedan pedir directamente desde su mesa.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MutedText
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedIconButton(
+                            onClick = {
+                                val next = (parsedTableCount - 1).coerceAtLeast(0)
+                                tableCountText = next.toString()
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_table_count_minus")
+                        ) {
+                            Icon(Icons.Default.Remove, contentDescription = "Disminuir mesas")
+                        }
+
+                        OutlinedTextField(
+                            value = tableCountText,
+                            onValueChange = { raw ->
+                                val filtered = raw.filter { it.isDigit() }.take(3)
+                                tableCountText = filtered
+                            },
+                            label = { Text("Cantidad de mesas") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_table_count_input")
+                        )
+
+                        OutlinedIconButton(
+                            onClick = {
+                                val next = (parsedTableCount + 1).coerceAtMost(200)
+                                tableCountText = next.toString()
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_table_count_plus")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Aumentar mesas")
+                        }
+                    }
+
+                    if (parsedTableCount > 0) {
+                        Text(
+                            text = "Mesas habilitadas: 1 a $parsedTableCount",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EmeraldPrimary
+                        )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_tables_preview_row")
+                        ) {
+                            val previewLimit = minOf(parsedTableCount, 30)
+                            items((1..previewLimit).toList()) { num ->
+                                AssistChip(
+                                    onClick = {},
+                                    label = { Text("Mesa #$num", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                )
+                            }
+                            if (parsedTableCount > 30) {
+                                item {
+                                    AssistChip(
+                                        onClick = {},
+                                        label = { Text("+${parsedTableCount - 30} más", fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "Servicio en mesa deshabilitado (0 mesas)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MutedText
+                        )
+                    }
                 }
             }
 

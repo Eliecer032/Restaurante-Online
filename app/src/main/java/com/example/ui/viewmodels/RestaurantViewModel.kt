@@ -128,11 +128,21 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
     private val _toastEvent = MutableSharedFlow<String>()
     val toastEvent: SharedFlow<String> = _toastEvent.asSharedFlow()
 
+    // Incoming Firestore order alerts for Admin visual + audio notification banner
+    private val _incomingOrderAlerts = MutableStateFlow<List<Order>>(emptyList())
+    val incomingOrderAlerts: StateFlow<List<Order>> = _incomingOrderAlerts.asStateFlow()
+
     // Track notified orders
     private val notifiedOrderIds = mutableSetOf<String>()
     private var initialSyncDone = false
 
     init {
+        viewModelScope.launch {
+            repository.incomingFirestoreOrders.collect { arrivedOrders ->
+                handleIncomingOrders(arrivedOrders, fromFirestore = true)
+            }
+        }
+
         viewModelScope.launch {
             orders.collect { orderList ->
                 _lastOrdersSyncedAt.value = System.currentTimeMillis()
@@ -140,15 +150,11 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
                     orderList.forEach { notifiedOrderIds.add(it.id) }
                     initialSyncDone = true
                 } else {
-                    val newPending = orderList.filter { it.status == OrderStatus.PENDIENTE && !notifiedOrderIds.contains(it.id) }
-                    if (newPending.isNotEmpty()) {
-                        newPending.forEach { notifiedOrderIds.add(it.id) }
-                        if (_soundEnabled.value) {
-                            SoundHelper.playOrderBeep()
-                            SoundHelper.vibrate(getApplication())
-                        }
-                        val first = newPending.first()
-                        _toastEvent.emit("🔔 Nuevo pedido #${first.code} · ${first.customer}")
+                    val newOrders = orderList.filter {
+                        it.status == OrderStatus.PENDIENTE && !notifiedOrderIds.contains(it.id)
+                    }
+                    if (newOrders.isNotEmpty()) {
+                        handleIncomingOrders(newOrders, fromFirestore = false)
                     }
                 }
             }
@@ -168,6 +174,46 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
         }
+    }
+
+    private suspend fun handleIncomingOrders(arrivedOrders: List<Order>, fromFirestore: Boolean) {
+        val unalerted = arrivedOrders.filter { !notifiedOrderIds.contains(it.id) }
+        if (unalerted.isEmpty()) return
+
+        unalerted.forEach { notifiedOrderIds.add(it.id) }
+        val alertCandidates = if (fromFirestore) {
+            unalerted
+        } else {
+            unalerted.filter { it.status == OrderStatus.PENDIENTE }
+        }
+        if (alertCandidates.isEmpty()) return
+
+        if (_isAdmin.value) {
+            if (_soundEnabled.value) {
+                SoundHelper.playOrderBeep()
+                SoundHelper.vibrate(getApplication())
+            }
+            val updatedAlerts = (alertCandidates + _incomingOrderAlerts.value)
+                .distinctBy { it.id }
+                .take(10)
+            _incomingOrderAlerts.value = updatedAlerts
+
+            val first = alertCandidates.first()
+            val tableSuffix = if (first.deliveryType == "mesa" && (first.tableNumber ?: 0) > 0) {
+                " · Mesa #${first.tableNumber}"
+            } else {
+                ""
+            }
+            _toastEvent.emit("🔔 Nuevo pedido #${first.code} · ${first.customer}$tableSuffix")
+        }
+    }
+
+    fun dismissIncomingOrderAlert(orderId: String) {
+        _incomingOrderAlerts.value = _incomingOrderAlerts.value.filterNot { it.id == orderId }
+    }
+
+    fun clearIncomingOrderAlerts() {
+        _incomingOrderAlerts.value = emptyList()
     }
 
     fun setSelectedCategory(catId: String) {
@@ -234,6 +280,7 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
         customer: String,
         phone: String,
         deliveryType: String,
+        tableNumber: Int? = null,
         address: String,
         paymentMethod: String,
         notes: String,
@@ -250,6 +297,7 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
                 customer = customer,
                 phone = phone,
                 deliveryType = deliveryType,
+                tableNumber = tableNumber,
                 address = address,
                 paymentMethod = paymentMethod,
                 notes = notes,
@@ -281,6 +329,7 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
     fun logoutAdmin() {
         _isAdmin.value = false
         _adminSection.value = AdminSection.DASHBOARD
+        clearIncomingOrderAlerts()
         viewModelScope.launch {
             _toastEvent.emit("Sesión cerrada")
         }

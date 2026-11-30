@@ -61,6 +61,8 @@ export function OrderStatusTimeline({ order }: OrderStatusTimelineProps) {
           const label =
             step === 'CAMINO' && order.deliveryType === 'recoger'
               ? 'Listo'
+              : step === 'CAMINO' && order.deliveryType === 'mesa'
+              ? 'Servido'
               : ORDER_STATUS_META[step].label;
 
           return (

@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Cloud,
   CloudOff,
   Plus,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { Category, FirestoreSyncState, Product } from '../types/models';
+import { getProductStockStatus, normalizeStock } from '../utils/productStock';
 import { formatMoney } from '../utils/whatsapp';
 
 interface MenuSectionProps {
@@ -167,7 +169,13 @@ export function MenuSection({
           </div>
         ) : (
           <div className="dishes-grid">
-            {filteredProducts.map((product) => (
+            {filteredProducts.map((product) => {
+              const stockStatus = getProductStockStatus(product);
+              const stockCount = normalizeStock(product.stock);
+              const isOut = stockStatus === 'out';
+              const isLow = stockStatus === 'low';
+
+              return (
               <article key={product.id} className="dish-card">
                 <div
                   className="dish-media"
@@ -189,6 +197,17 @@ export function MenuSection({
                       Destacado
                     </span>
                   )}
+                  {isLow && stockCount !== null && (
+                    <span className="badge-low-stock" role="status">
+                      <AlertTriangle size={11} />
+                      {stockCount === 1
+                        ? '¡Última unidad!'
+                        : `¡Quedan ${stockCount}!`}
+                    </span>
+                  )}
+                  {isOut && (
+                    <span className="badge-out-of-stock">Agotado</span>
+                  )}
                 </div>
 
                 <div className="dish-body">
@@ -208,6 +227,22 @@ export function MenuSection({
                       {product.name}
                     </h3>
                     <p className="dish-desc">{product.description}</p>
+                    {isLow && stockCount !== null && (
+                      <div className="low-stock-alert-inline" role="status">
+                        <AlertTriangle size={13} />
+                        <span>
+                          Bajo inventario ·{' '}
+                          {stockCount === 1
+                            ? 'Solo queda 1 unidad disponible'
+                            : `Solo quedan ${stockCount} unidades`}
+                        </span>
+                      </div>
+                    )}
+                    {isOut && (
+                      <div className="out-of-stock-alert-inline" role="status">
+                        <span>Sin inventario disponible temporalmente</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="dish-footer">
@@ -217,15 +252,17 @@ export function MenuSection({
                     <button
                       type="button"
                       className="btn btn-emerald btn-sm"
+                      disabled={isOut}
                       onClick={() => onAddToCart(product, 1)}
                     >
                       <Plus size={15} />
-                      <span>Agregar</span>
+                      <span>{isOut ? 'Agotado' : 'Agregar'}</span>
                     </button>
                   </div>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -265,44 +302,84 @@ export function MenuSection({
               </p>
             )}
 
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '12px',
-                flexWrap: 'wrap'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setDetailQty((q) => Math.max(1, q - 1))}
-                >
-                  -
-                </button>
-                <strong>{detailQty}</strong>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setDetailQty((q) => q + 1)}
-                >
-                  +
-                </button>
-              </div>
+            {(() => {
+              const detailStatus = getProductStockStatus(detailDish);
+              const detailStock = normalizeStock(detailDish.stock);
+              const maxQty = detailStock !== null ? Math.max(1, detailStock) : 99;
+              const isOut = detailStatus === 'out';
+              const isLow = detailStatus === 'low';
 
-              <button
-                type="button"
-                className="btn btn-gold"
-                onClick={() => {
-                  onAddToCart(detailDish, detailQty);
-                  setDetailDish(null);
-                }}
-              >
-                Agregar · {formatMoney(detailDish.price * detailQty, currency)}
-              </button>
-            </div>
+              return (
+                <>
+                  {isLow && detailStock !== null && (
+                    <div
+                      className="low-stock-alert-inline"
+                      style={{ marginBottom: '14px' }}
+                      role="status"
+                    >
+                      <AlertTriangle size={14} />
+                      <span>
+                        Alerta de bajo inventario: quedan {detailStock}{' '}
+                        {detailStock === 1 ? 'unidad' : 'unidades'} disponibles.
+                      </span>
+                    </div>
+                  )}
+                  {isOut && (
+                    <div
+                      className="out-of-stock-alert-inline"
+                      style={{ marginBottom: '14px' }}
+                      role="status"
+                    >
+                      <span>Este plato está temporalmente agotado.</span>
+                    </div>
+                  )}
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      flexWrap: 'wrap'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={isOut || detailQty <= 1}
+                        onClick={() => setDetailQty((q) => Math.max(1, q - 1))}
+                      >
+                        -
+                      </button>
+                      <strong>{detailQty}</strong>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={isOut || detailQty >= maxQty}
+                        onClick={() => setDetailQty((q) => Math.min(maxQty, q + 1))}
+                      >
+                        +
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn btn-gold"
+                      disabled={isOut}
+                      onClick={() => {
+                        onAddToCart(detailDish, detailQty);
+                        setDetailDish(null);
+                      }}
+                    >
+                      {isOut
+                        ? 'Agotado'
+                        : `Agregar · ${formatMoney(detailDish.price * detailQty, currency)}`}
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

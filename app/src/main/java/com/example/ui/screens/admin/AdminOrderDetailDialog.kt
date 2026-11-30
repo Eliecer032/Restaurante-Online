@@ -133,7 +133,18 @@ fun AdminOrderDetailDialog(
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Entrega:", fontSize = 12.sp, color = MutedText)
-                        Text(if (order.deliveryType == "domicilio") "🛵 Domicilio" else "🏠 Recoger", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        val deliveryText = when (order.deliveryType) {
+                            "domicilio" -> "🛵 Domicilio"
+                            "mesa" -> if ((order.tableNumber ?: 0) > 0) "🍽️ En mesa (Mesa #${order.tableNumber})" else "🍽️ En mesa"
+                            else -> "🏠 Recoger"
+                        }
+                        Text(deliveryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (order.deliveryType == "mesa" && (order.tableNumber ?: 0) > 0) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Mesa:", fontSize = 12.sp, color = MutedText)
+                            Text("Mesa #${order.tableNumber}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                        }
                     }
                     if (order.deliveryType == "domicilio") {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

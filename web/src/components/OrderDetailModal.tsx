@@ -66,9 +66,19 @@ export function OrderDetailModal({
             <div className="order-detail-row">
               <span>Entrega</span>
               <strong>
-                {order.deliveryType === 'domicilio' ? 'Domicilio' : 'Recoger en local'}
+                {order.deliveryType === 'domicilio'
+                  ? 'Domicilio'
+                  : order.deliveryType === 'mesa'
+                  ? `En mesa${order.tableNumber ? ` (Mesa #${order.tableNumber})` : ''}`
+                  : 'Recoger en local'}
               </strong>
             </div>
+            {order.deliveryType === 'mesa' && order.tableNumber && (
+              <div className="order-detail-row">
+                <span>Mesa</span>
+                <strong>Mesa #{order.tableNumber}</strong>
+              </div>
+            )}
             {order.deliveryType === 'domicilio' && order.address && (
               <div className="order-detail-row">
                 <span>Dirección</span>

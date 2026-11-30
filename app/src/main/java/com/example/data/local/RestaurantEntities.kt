@@ -33,7 +33,9 @@ data class ProductEntity(
     val ingredients: String,
     val image: String,
     val active: Boolean,
-    val featured: Boolean
+    val featured: Boolean,
+    val stock: Int? = null,
+    val lowStockThreshold: Int = 5
 ) {
     fun toDomain() = Product(
         id = id,
@@ -44,7 +46,9 @@ data class ProductEntity(
         ingredients = ingredients,
         image = image,
         active = active,
-        featured = featured
+        featured = featured,
+        stock = stock,
+        lowStockThreshold = lowStockThreshold
     )
     companion object {
         fun fromDomain(prod: Product) = ProductEntity(
@@ -56,7 +60,9 @@ data class ProductEntity(
             ingredients = prod.ingredients,
             image = prod.image,
             active = prod.active,
-            featured = prod.featured
+            featured = prod.featured,
+            stock = prod.stock,
+            lowStockThreshold = prod.effectiveLowStockThreshold()
         )
     }
 }
@@ -115,6 +121,7 @@ data class OrderEntity(
     val customer: String,
     val phone: String,
     val deliveryType: String,
+    val tableNumber: Int? = null,
     val address: String,
     val paymentMethod: String,
     val notes: String,
@@ -132,6 +139,7 @@ data class OrderEntity(
         customer = customer,
         phone = phone,
         deliveryType = deliveryType,
+        tableNumber = tableNumber,
         address = address,
         paymentMethod = paymentMethod,
         notes = notes,
@@ -150,6 +158,7 @@ data class OrderEntity(
             customer = o.customer,
             phone = o.phone,
             deliveryType = o.deliveryType,
+            tableNumber = o.tableNumber,
             address = o.address,
             paymentMethod = o.paymentMethod,
             notes = o.notes,
@@ -184,7 +193,8 @@ data class SettingsEntity(
     val instagram: String,
     val facebook: String,
     val tiktok: String,
-    val adminPin: String = "2398"
+    val adminPin: String = "2398",
+    val tableCount: Int = 10
 ) {
     fun toDomain() = RestaurantSettings(
         name = name,
@@ -204,7 +214,8 @@ data class SettingsEntity(
         instagram = instagram,
         facebook = facebook,
         tiktok = tiktok,
-        adminPin = adminPin
+        adminPin = adminPin,
+        tableCount = tableCount
     )
     companion object {
         fun fromDomain(s: RestaurantSettings) = SettingsEntity(
@@ -226,7 +237,8 @@ data class SettingsEntity(
             instagram = s.instagram,
             facebook = s.facebook,
             tiktok = s.tiktok,
-            adminPin = s.adminPin
+            adminPin = s.adminPin,
+            tableCount = s.tableCount
         )
     }
 }

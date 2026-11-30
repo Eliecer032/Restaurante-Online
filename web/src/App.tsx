@@ -54,6 +54,10 @@ export function App() {
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [ordersSyncError, setOrdersSyncError] = useState<string | null>(null);
+  const [cloudOrdersArrival, setCloudOrdersArrival] = useState<{
+    seq: number;
+    orders: Order[];
+  } | null>(null);
 
   const cart = useCart();
 
@@ -88,9 +92,15 @@ export function App() {
     const unsubCategories = subscribeCategories(setCategories);
     const unsubMenus = subscribeDailyMenus(setDailyMenus);
     const unsubOrders = subscribeOrders(
-      (list) => {
+      (list, newlyAdded) => {
         setOrders(list);
         setOrdersSyncError(null);
+        if (newlyAdded && newlyAdded.length > 0) {
+          setCloudOrdersArrival((prev) => ({
+            seq: (prev?.seq ?? 0) + 1,
+            orders: newlyAdded
+          }));
+        }
       },
       (err) => {
         setOrdersSyncError(err);
@@ -156,6 +166,7 @@ export function App() {
             orders={orders}
             settings={settings}
             ordersSyncError={ordersSyncError}
+            cloudOrdersArrival={cloudOrdersArrival}
             onRefreshOrders={handleRefreshOrders}
             onNotify={notify}
             onExit={() => setAdminOpen(false)}
@@ -208,6 +219,7 @@ export function App() {
         open={checkoutOpen}
         cartItems={cart.items}
         settings={settings}
+        orders={orders}
         onClose={() => setCheckoutOpen(false)}
         onSubmitOrder={async (payload) => {
           const order = await createOrder({

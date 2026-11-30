@@ -224,10 +224,15 @@ fun OrderTicketPreviewDialog(
                     TicketKeyValueRow("Estado:", selectedOrder.status.label)
                     TicketKeyValueRow("Cliente:", selectedOrder.customer)
                     TicketKeyValueRow("Teléfono:", selectedOrder.phone)
-                    TicketKeyValueRow(
-                        "Entrega:",
-                        if (selectedOrder.deliveryType == "domicilio") "Domicilio" else "Recoger en local"
-                    )
+                    val deliveryPreviewText = when (selectedOrder.deliveryType) {
+                        "domicilio" -> "Domicilio"
+                        "mesa" -> if ((selectedOrder.tableNumber ?: 0) > 0) "En mesa (Mesa #${selectedOrder.tableNumber})" else "En mesa"
+                        else -> "Recoger en local"
+                    }
+                    TicketKeyValueRow("Entrega:", deliveryPreviewText)
+                    if (selectedOrder.deliveryType == "mesa" && (selectedOrder.tableNumber ?: 0) > 0) {
+                        TicketKeyValueRow("Mesa:", "Mesa #${selectedOrder.tableNumber}", bold = true)
+                    }
                     if (selectedOrder.deliveryType == "domicilio" && selectedOrder.address.isNotBlank()) {
                         TicketKeyValueRow("Dirección:", selectedOrder.address)
                     }

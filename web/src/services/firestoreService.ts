@@ -25,6 +25,10 @@ import type {
   RestaurantSettings
 } from '../types/models';
 import { appendStatusHistory } from '../utils/orderHistory';
+import {
+  normalizeLowStockThreshold,
+  normalizeStock
+} from '../utils/productStock';
 import { getFirestoreDb } from './firebase';
 
 const STORAGE_KEYS = {
@@ -57,10 +61,16 @@ function normalizeSettings(raw: RestaurantSettings): RestaurantSettings {
     !raw.whatsapp?.trim() || raw.whatsapp.trim() === '573001234567'
       ? defaultSettings.whatsapp
       : raw.whatsapp;
+  const parsedTableCount = Number(raw.tableCount ?? defaultSettings.tableCount);
+  const tableCount =
+    Number.isFinite(parsedTableCount) && parsedTableCount >= 0
+      ? Math.floor(parsedTableCount)
+      : defaultSettings.tableCount;
   return {
     ...defaultSettings,
     ...raw,
-    whatsapp
+    whatsapp,
+    tableCount
   };
 }
 
@@ -101,7 +111,9 @@ export function subscribeProducts(
           ingredients: (data.ingredients as string) || '',
           image: (data.image as string) || '',
           active: data.active !== false,
-          featured: Boolean(data.featured)
+          featured: Boolean(data.featured),
+          stock: normalizeStock(data.stock),
+          lowStockThreshold: normalizeLowStockThreshold(data.lowStockThreshold)
         };
       });
       saveLocalData(STORAGE_KEYS.products, list);
@@ -186,14 +198,25 @@ function mapOrderData(docId: string, data: Record<string, unknown>): Order {
       changedAt: Number(entry.changedAt ?? createdAt)
     }));
 
+  const deliveryType: Order['deliveryType'] =
+    data.deliveryType === 'recoger'
+      ? 'recoger'
+      : data.deliveryType === 'mesa'
+      ? 'mesa'
+      : 'domicilio';
+  const rawTable = data.tableNumber != null ? Number(data.tableNumber) : null;
+  const tableNumber =
+    rawTable !== null && Number.isFinite(rawTable) && rawTable > 0
+      ? Math.floor(rawTable)
+      : null;
+
   return {
     id: (data.id as string) || docId,
     code: (data.code as string) || '0000',
     customer: (data.customer as string) || '',
     phone: (data.phone as string) || '',
-    deliveryType: (data.deliveryType === 'recoger' ? 'recoger' : 'domicilio') as
-      | 'domicilio'
-      | 'recoger',
+    deliveryType,
+    tableNumber,
     address: (data.address as string) || '',
     paymentMethod: (data.paymentMethod as string) || 'Efectivo',
     notes: (data.notes as string) || '',
@@ -216,14 +239,16 @@ function mapOrderData(docId: string, data: Record<string, unknown>): Order {
 }
 
 export function subscribeOrders(
-  onData: (orders: Order[]) => void,
+  onData: (orders: Order[], newlyAddedFromFirestore?: Order[]) => void,
   onError?: (err: string) => void
 ): () => void {
   const db = getFirestoreDb();
   if (!db) {
-    onData(localInitialState.orders());
+    onData(localInitialState.orders(), []);
     return () => {};
   }
+
+  let hasInitialSnapshot = false;
 
   return onSnapshot(
     collection(db, 'orders'),
@@ -231,12 +256,28 @@ export function subscribeOrders(
       const list: Order[] = snapshot.docs
         .map((d) => mapOrderData(d.id, d.data() as Record<string, unknown>))
         .sort((a, b) => b.createdAt - a.createdAt);
+
+      let newlyAdded: Order[] = [];
+      if (hasInitialSnapshot) {
+        const addedDocIds = new Set(
+          snapshot
+            .docChanges()
+            .filter((change) => change.type === 'added')
+            .map((change) => change.doc.id)
+        );
+        if (addedDocIds.size > 0) {
+          newlyAdded = list.filter((order) => addedDocIds.has(order.id));
+        }
+      } else {
+        hasInitialSnapshot = true;
+      }
+
       saveLocalData(STORAGE_KEYS.orders, list);
-      onData(list);
+      onData(list, newlyAdded);
     },
     (err) => {
       onError?.(err.message);
-      onData(localInitialState.orders());
+      onData(localInitialState.orders(), []);
     }
   );
 }
@@ -271,6 +312,7 @@ export function subscribeSettings(onData: (settings: RestaurantSettings) => void
       ...defaultSettings,
       ...data,
       deliveryCost: Number(data.deliveryCost ?? defaultSettings.deliveryCost),
+      tableCount: Number(data.tableCount ?? defaultSettings.tableCount),
       payments: Array.isArray(data.payments)
         ? data.payments.map(String)
         : defaultSettings.payments
@@ -296,7 +338,9 @@ export async function refreshProductsOnce(): Promise<Product[] | null> {
       ingredients: (data.ingredients as string) || '',
       image: (data.image as string) || '',
       active: data.active !== false,
-      featured: Boolean(data.featured)
+      featured: Boolean(data.featured),
+      stock: normalizeStock(data.stock),
+      lowStockThreshold: normalizeLowStockThreshold(data.lowStockThreshold)
     };
   });
   saveLocalData(STORAGE_KEYS.products, list);
@@ -305,7 +349,12 @@ export async function refreshProductsOnce(): Promise<Product[] | null> {
 
 export async function saveProduct(product: Product): Promise<void> {
   const id = product.id.trim() || `p_${Date.now()}`;
-  const finalProduct = { ...product, id };
+  const finalProduct: Product = {
+    ...product,
+    id,
+    stock: normalizeStock(product.stock),
+    lowStockThreshold: normalizeLowStockThreshold(product.lowStockThreshold)
+  };
   const current = localInitialState.products().filter((p) => p.id !== id);
   saveLocalData(STORAGE_KEYS.products, [...current, finalProduct]);
 
@@ -399,7 +448,8 @@ export async function saveSettings(settings: RestaurantSettings): Promise<void> 
 export async function createOrder(params: {
   customer: string;
   phone: string;
-  deliveryType: 'domicilio' | 'recoger';
+  deliveryType: 'domicilio' | 'recoger' | 'mesa';
+  tableNumber?: number | null;
   address: string;
   paymentMethod: string;
   notes: string;
@@ -411,6 +461,10 @@ export async function createOrder(params: {
     0
   );
   const effectiveDelivery = params.deliveryType === 'domicilio' ? params.deliveryCost : 0;
+  const tableNumber =
+    params.deliveryType === 'mesa' && params.tableNumber && params.tableNumber > 0
+      ? Math.floor(params.tableNumber)
+      : null;
   const now = Date.now();
   const order: Order = {
     id: `ord_${now}_${Math.random().toString(36).slice(2, 6)}`,
@@ -418,8 +472,13 @@ export async function createOrder(params: {
     customer: params.customer,
     phone: params.phone,
     deliveryType: params.deliveryType,
+    tableNumber,
     address:
-      params.deliveryType === 'domicilio' ? params.address : 'Recoge en el restaurante',
+      params.deliveryType === 'domicilio'
+        ? params.address
+        : params.deliveryType === 'mesa' && tableNumber
+        ? `Mesa #${tableNumber}`
+        : 'Recoge en el restaurante',
     paymentMethod: params.paymentMethod,
     notes: params.notes,
     items: params.cartItems.map((c) => ({

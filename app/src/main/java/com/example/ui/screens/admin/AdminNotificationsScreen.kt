@@ -238,8 +238,13 @@ fun AdminNotificationsScreen(
                             OrderStatusBadge(status = order.status)
                         }
 
+                        val serviceSummary = when (order.deliveryType) {
+                            "mesa" -> if ((order.tableNumber ?: 0) > 0) "🍽️ Mesa #${order.tableNumber}" else "🍽️ En mesa"
+                            "recoger" -> "🏠 Recoger"
+                            else -> "🛵 Domicilio"
+                        }
                         Text(
-                            text = "${order.customer} · ${order.phone}",
+                            text = "${order.customer} · ${order.phone} · $serviceSummary",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )

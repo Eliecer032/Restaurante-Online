@@ -25,17 +25,24 @@ export function buildTelHref(phone: string): string | null {
 }
 
 export function buildOrderMessage(order: Order, currency = '$'): string {
+  const deliveryLabel =
+    order.deliveryType === 'domicilio'
+      ? 'Domicilio'
+      : order.deliveryType === 'mesa'
+      ? `En mesa${order.tableNumber ? ` (Mesa #${order.tableNumber})` : ''}`
+      : 'Recoger en el restaurante';
+
   const lines: string[] = [
     `*NUEVO PEDIDO #${order.code}*`,
     `👤 Cliente: ${order.customer}`,
     `📞 Teléfono: ${order.phone}`,
-    `🛵 Entrega: ${
-      order.deliveryType === 'domicilio' ? 'Domicilio' : 'Recoger en el restaurante'
-    }`
+    `🛵 Entrega: ${deliveryLabel}`
   ];
 
   if (order.deliveryType === 'domicilio') {
     lines.push(`📍 Dirección: ${order.address}`);
+  } else if (order.deliveryType === 'mesa' && order.tableNumber) {
+    lines.push(`🍽️ Mesa: #${order.tableNumber}`);
   }
 
   lines.push(`💳 Pago: ${order.paymentMethod}`, '', '*Productos*');

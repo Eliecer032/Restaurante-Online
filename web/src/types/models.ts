@@ -14,6 +14,8 @@ export interface Product {
   image: string;
   active: boolean;
   featured: boolean;
+  stock?: number | null;
+  lowStockThreshold?: number;
 }
 
 export interface DailyMenu {
@@ -70,7 +72,8 @@ export interface Order {
   code: string;
   customer: string;
   phone: string;
-  deliveryType: 'domicilio' | 'recoger';
+  deliveryType: 'domicilio' | 'recoger' | 'mesa';
+  tableNumber?: number | null;
   address: string;
   paymentMethod: string;
   notes: string;
@@ -102,6 +105,7 @@ export interface RestaurantSettings {
   facebook: string;
   tiktok: string;
   adminPin: string;
+  tableCount: number;
 }
 
 export interface FirestoreSyncState {

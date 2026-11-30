@@ -27,7 +27,8 @@ export const defaultSettings: RestaurantSettings = {
   instagram: 'https://instagram.com',
   facebook: 'https://facebook.com',
   tiktok: '',
-  adminPin: '2398'
+  adminPin: '2398',
+  tableCount: 10
 };
 
 export const defaultCategories: Category[] = [

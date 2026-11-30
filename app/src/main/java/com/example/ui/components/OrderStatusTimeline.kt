@@ -197,6 +197,7 @@ fun OrderStatusTimeline(
                     val stepLabel = when {
                         step == OrderStatus.PREPARACION -> "Preparando"
                         step == OrderStatus.CAMINO && order.deliveryType == "recoger" -> "Listo"
+                        step == OrderStatus.CAMINO && order.deliveryType == "mesa" -> "Servido"
                         else -> step.label
                     }
                     Text(

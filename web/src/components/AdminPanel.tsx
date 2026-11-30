@@ -1,14 +1,20 @@
 import {
+  AlertTriangle,
+  BellRing,
   Calendar,
+  Check,
   Eye,
   EyeOff,
   Lock,
+  Minus,
+  Package,
   Plus,
   Printer,
   Receipt,
   RefreshCw,
   Star,
   Trash2,
+  Utensils,
   UtensilsCrossed,
   Volume2,
   VolumeX,
@@ -46,6 +52,12 @@ import {
   saveSoundAlertPreference,
   unlockAudioAlert
 } from '../utils/soundAlert';
+import {
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  getProductStockStatus,
+  normalizeLowStockThreshold,
+  normalizeStock
+} from '../utils/productStock';
 import { formatMoney } from '../utils/whatsapp';
 import { ImageUploadField } from './ImageUploadField';
 import { OrderDetailModal } from './OrderDetailModal';
@@ -75,6 +87,7 @@ export function AdminPinModal({
     e.preventDefault();
     const expected = configuredPin.trim() || '2398';
     if (pin.trim() === expected) {
+      void unlockAudioAlert();
       setPin('');
       setError(null);
       onSuccess();
@@ -152,6 +165,7 @@ interface AdminPanelProps {
   orders: Order[];
   settings: RestaurantSettings;
   ordersSyncError?: string | null;
+  cloudOrdersArrival?: { seq: number; orders: Order[] } | null;
   onRefreshOrders?: () => Promise<Order[]>;
   onNotify: (msg: string) => void;
   onExit: () => void;
@@ -169,6 +183,7 @@ export function AdminPanel({
   orders,
   settings,
   ordersSyncError = null,
+  cloudOrdersArrival = null,
   onRefreshOrders,
   onNotify,
   onExit
@@ -180,6 +195,7 @@ export function AdminPanel({
   const [selectedPrintOrderId, setSelectedPrintOrderId] = useState<string>('');
   const [orderStartDate, setOrderStartDate] = useState<string>('');
   const [orderEndDate, setOrderEndDate] = useState<string>('');
+  const [serviceFilter, setServiceFilter] = useState<string>('all');
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState<boolean>(true);
   const [soundAlertEnabled, setSoundAlertEnabled] = useState<boolean>(() =>
     getSoundAlertPreference()
@@ -213,11 +229,28 @@ export function AdminPanel({
   ordersRef.current = orders;
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
   const alertedPendingOrderIdsRef = useRef<Set<string> | null>(null);
+  const lastHandledArrivalSeqRef = useRef<number>(0);
   const soundAlertEnabledRef = useRef<boolean>(soundAlertEnabled);
+  const tabRef = useRef<AdminTab>(tab);
+  tabRef.current = tab;
   const fadeTimersRef = useRef<number[]>([]);
   const [freshlyArrivedOrderIds, setFreshlyArrivedOrderIds] = useState<Set<string>>(
     () => new Set()
   );
+  const [unreadCloudOrdersCount, setUnreadCloudOrdersCount] = useState<number>(0);
+  const [visualOrderAlert, setVisualOrderAlert] = useState<{
+    orders: Order[];
+    receivedAt: number;
+    pulseId: number;
+    isTest?: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (tab !== 'settings') {
+      setSettingsForm(settings);
+      setPaymentsText(settings.payments.join(', '));
+    }
+  }, [settings, tab]);
 
   useEffect(() => {
     return () => {
@@ -263,22 +296,68 @@ export function AdminPanel({
     };
   }, [soundAlertEnabled]);
 
-  const notifyAndAlertNewPendingOrders = useCallback((candidates: Order[]) => {
-    if (!alertedPendingOrderIdsRef.current) {
-      alertedPendingOrderIdsRef.current = new Set();
-    }
-    const unalertedPending = candidates.filter(
-      (o) => o.status === 'PENDIENTE' && !alertedPendingOrderIdsRef.current?.has(o.id)
-    );
-    if (unalertedPending.length === 0) return;
+  const notifyAndAlertNewPendingOrders = useCallback(
+    (candidates: Order[]) => {
+      if (!alertedPendingOrderIdsRef.current) {
+        alertedPendingOrderIdsRef.current = new Set();
+      }
+      const unalerted = candidates.filter(
+        (o) => !alertedPendingOrderIdsRef.current?.has(o.id)
+      );
+      if (unalerted.length === 0) return;
 
-    for (const order of unalertedPending) {
-      alertedPendingOrderIdsRef.current.add(order.id);
+      for (const order of unalerted) {
+        alertedPendingOrderIdsRef.current.add(order.id);
+      }
+      markOrdersFadeIn(unalerted.map((o) => o.id));
+
+      const pendingOnes = unalerted.filter((o) => o.status === 'PENDIENTE');
+      const alertBatch = pendingOnes.length > 0 ? pendingOnes : unalerted;
+
+      if (soundAlertEnabledRef.current && pendingOnes.length > 0) {
+        void playNewOrderAlert();
+      } else if (soundAlertEnabledRef.current && unalerted.length > 0) {
+        void playNewOrderAlert();
+      }
+
+      const now = Date.now();
+      setVisualOrderAlert({
+        orders: alertBatch,
+        receivedAt: now,
+        pulseId: now,
+        isTest: false
+      });
+
+      if (tabRef.current !== 'orders') {
+        setUnreadCloudOrdersCount((prev) => prev + alertBatch.length);
+      }
+
+      const latest = alertBatch[0];
+      const serviceInfo =
+        latest.deliveryType === 'mesa' && latest.tableNumber
+          ? ` · Mesa #${latest.tableNumber}`
+          : latest.deliveryType === 'recoger'
+          ? ' · Recoger'
+          : ' · Domicilio';
+      onNotify(`Nuevo pedido #${latest.code} · ${latest.customer}${serviceInfo}`);
+    },
+    [markOrdersFadeIn, onNotify]
+  );
+
+  useEffect(() => {
+    if (!cloudOrdersArrival || cloudOrdersArrival.seq <= lastHandledArrivalSeqRef.current) {
+      return;
     }
-    if (soundAlertEnabledRef.current) {
-      void playNewOrderAlert();
+    lastHandledArrivalSeqRef.current = cloudOrdersArrival.seq;
+    if (!knownOrderIdsRef.current) {
+      knownOrderIdsRef.current = new Set(ordersRef.current.map((o) => o.id));
     }
-  }, []);
+    for (const order of cloudOrdersArrival.orders) {
+      knownOrderIdsRef.current.add(order.id);
+    }
+    setLastSyncedAt(Date.now());
+    notifyAndAlertNewPendingOrders(cloudOrdersArrival.orders);
+  }, [cloudOrdersArrival, notifyAndAlertNewPendingOrders]);
 
   useEffect(() => {
     if (knownOrderIdsRef.current === null) {
@@ -292,12 +371,9 @@ export function AdminPanel({
     setLastSyncedAt(Date.now());
 
     if (newlyArrived.length > 0) {
-      markOrdersFadeIn(newlyArrived.map((o) => o.id));
       notifyAndAlertNewPendingOrders(newlyArrived);
-      const latest = newlyArrived[0];
-      onNotify(`Nuevo pedido #${latest.code} · ${latest.customer}`);
     }
-  }, [orders, onNotify, notifyAndAlertNewPendingOrders, markOrdersFadeIn]);
+  }, [orders, notifyAndAlertNewPendingOrders]);
 
   const runOrdersRefresh = useCallback(
     async (manual = false) => {
@@ -343,7 +419,7 @@ export function AdminPanel({
       const played = await playNewOrderAlert();
       onNotify(
         played
-          ? 'Alerta sonora activada para nuevos pedidos pendientes'
+          ? 'Alerta sonora activada para nuevos pedidos en Firestore'
           : 'Alerta sonora activada (verifica el volumen del navegador)'
       );
     } else {
@@ -354,6 +430,30 @@ export function AdminPanel({
   const handleTestSoundAlert = async () => {
     await unlockAudioAlert();
     const played = await playNewOrderAlert();
+    const previewOrder: Order = ordersRef.current[0] || {
+      id: 'preview_order',
+      code: '0000',
+      customer: 'Cliente de prueba',
+      phone: settings.phone || '+573005199637',
+      deliveryType: 'mesa',
+      tableNumber: 1,
+      address: 'Mesa #1',
+      paymentMethod: 'Efectivo',
+      notes: '',
+      items: [],
+      subtotal: 0,
+      deliveryCost: 0,
+      total: 0,
+      status: 'PENDIENTE',
+      createdAt: Date.now()
+    };
+    const now = Date.now();
+    setVisualOrderAlert({
+      orders: [previewOrder],
+      receivedAt: now,
+      pulseId: now,
+      isTest: true
+    });
     if (!played) {
       onNotify('El navegador bloqueó el audio; interactúa con la página e inténtalo de nuevo');
     }
@@ -394,12 +494,33 @@ export function AdminPanel({
     [lastSyncedAt]
   );
 
-  const filteredOrders = useMemo(
+  const dateFilteredOrders = useMemo(
     () => filterOrdersByDateRange(orders, orderStartDate, orderEndDate),
     [orders, orderStartDate, orderEndDate]
   );
 
+  const filteredOrders = useMemo(() => {
+    if (serviceFilter === 'all') return dateFilteredOrders;
+    if (serviceFilter === 'domicilio') {
+      return dateFilteredOrders.filter((o) => o.deliveryType === 'domicilio');
+    }
+    if (serviceFilter === 'recoger') {
+      return dateFilteredOrders.filter((o) => o.deliveryType === 'recoger');
+    }
+    if (serviceFilter === 'mesa') {
+      return dateFilteredOrders.filter((o) => o.deliveryType === 'mesa');
+    }
+    if (serviceFilter.startsWith('mesa:')) {
+      const targetTable = Number(serviceFilter.slice(5));
+      return dateFilteredOrders.filter(
+        (o) => o.deliveryType === 'mesa' && o.tableNumber === targetTable
+      );
+    }
+    return dateFilteredOrders;
+  }, [dateFilteredOrders, serviceFilter]);
+
   const hasDateFilter = Boolean(orderStartDate || orderEndDate);
+  const configuredTableCount = Math.max(0, Math.floor(settings.tableCount || 0));
 
   const applyPresetRange = (preset: 'all' | 'today' | '7d' | 'month') => {
     const now = new Date();
@@ -538,6 +659,101 @@ export function AdminPanel({
           </div>
         </div>
 
+        {visualOrderAlert && visualOrderAlert.orders.length > 0 && (() => {
+          const primaryAlertOrder = visualOrderAlert.orders[0];
+          const extraCount = visualOrderAlert.orders.length - 1;
+          const alertTimeLabel = new Intl.DateTimeFormat('es-CO', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit'
+          }).format(new Date(visualOrderAlert.receivedAt));
+          const serviceBadgeText =
+            primaryAlertOrder.deliveryType === 'mesa' && primaryAlertOrder.tableNumber
+              ? `Mesa #${primaryAlertOrder.tableNumber}`
+              : primaryAlertOrder.deliveryType === 'recoger'
+              ? 'Recoger en local'
+              : 'Domicilio';
+
+          return (
+            <div
+              key={visualOrderAlert.pulseId}
+              className="admin-firestore-alert-banner"
+              role="alert"
+              aria-live="assertive"
+            >
+              <div className="admin-firestore-alert-main">
+                <span className="admin-firestore-alert-icon" aria-hidden="true">
+                  <BellRing size={20} />
+                </span>
+                <div className="admin-firestore-alert-copy">
+                  <div className="admin-firestore-alert-title-row">
+                    <strong>
+                      {visualOrderAlert.isTest
+                        ? 'Vista previa de notificación de pedido'
+                        : extraCount > 0
+                        ? `¡${visualOrderAlert.orders.length} nuevos pedidos recibidos en Firestore!`
+                        : '¡Nuevo pedido recibido en Firestore!'}
+                    </strong>
+                    <span className="table-order-badge">{serviceBadgeText}</span>
+                  </div>
+                  <p>
+                    Pedido #{primaryAlertOrder.code} · {primaryAlertOrder.customer}
+                    {primaryAlertOrder.total > 0
+                      ? ` · ${formatMoney(primaryAlertOrder.total, settings.currency)}`
+                      : ''}
+                    {extraCount > 0 ? ` (+${extraCount} más)` : ''} · {alertTimeLabel}
+                  </p>
+                </div>
+              </div>
+              <div className="admin-firestore-alert-actions">
+                {!visualOrderAlert.isTest && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-emerald btn-sm"
+                      onClick={() => {
+                        setTab('orders');
+                        setUnreadCloudOrdersCount(0);
+                        setDetailOrderId(primaryAlertOrder.id);
+                      }}
+                    >
+                      Ver pedido
+                    </button>
+                    {primaryAlertOrder.status === 'PENDIENTE' && (
+                      <button
+                        type="button"
+                        className="btn btn-gold btn-sm"
+                        onClick={async () => {
+                          await updateOrderStatus(
+                            primaryAlertOrder.id,
+                            'CONFIRMADO',
+                            primaryAlertOrder
+                          );
+                          await onRefreshOrders?.();
+                          setVisualOrderAlert(null);
+                          onNotify(`Pedido #${primaryAlertOrder.code} confirmado`);
+                        }}
+                      >
+                        <Check size={14} />
+                        Confirmar
+                      </button>
+                    )}
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setVisualOrderAlert(null)}
+                  aria-label="Cerrar notificación"
+                >
+                  <X size={14} />
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
         <div className="admin-tabs">
           {(
             [
@@ -553,9 +769,17 @@ export function AdminPanel({
               key={key}
               type="button"
               className={`chip ${tab === key ? 'active' : ''}`}
-              onClick={() => setTab(key)}
+              onClick={() => {
+                setTab(key);
+                if (key === 'orders') {
+                  setUnreadCloudOrdersCount(0);
+                }
+              }}
             >
               {label}
+              {key === 'orders' && unreadCloudOrdersCount > 0 && (
+                <span className="admin-tab-unread-badge">+{unreadCloudOrdersCount}</span>
+              )}
             </button>
           ))}
         </div>
@@ -574,6 +798,10 @@ export function AdminPanel({
               <div className="stat-card">
                 <div className="stat-value">{products.length}</div>
                 <div style={{ fontSize: '0.8rem', color: '#6f7a74' }}>Platos en carta</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-value">{configuredTableCount}</div>
+                <div style={{ fontSize: '0.8rem', color: '#6f7a74' }}>Mesas numeradas</div>
               </div>
               <div className="stat-card">
                 <div className="stat-value">{formatMoney(totalSales, settings.currency)}</div>
@@ -661,6 +889,48 @@ export function AdminPanel({
                   </button>
                 )}
               </div>
+
+              <div className="orders-service-filter-row">
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#12362a' }}>
+                    Modalidad / Mesa:
+                  </span>
+                  {(
+                    [
+                      ['all', 'Todas'],
+                      ['domicilio', 'Domicilio'],
+                      ['recoger', 'Recoger'],
+                      ['mesa', 'En mesa']
+                    ] as [string, string][]
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={`chip ${serviceFilter === val ? 'active' : ''}`}
+                      onClick={() => setServiceFilter(val)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  {configuredTableCount > 0 && (
+                    <select
+                      aria-label="Filtrar por número de mesa"
+                      value={serviceFilter.startsWith('mesa:') ? serviceFilter : ''}
+                      onChange={(e) => setServiceFilter(e.target.value || 'all')}
+                      className="table-filter-select"
+                    >
+                      <option value="">Elegir mesa (1 - {configuredTableCount})</option>
+                      {Array.from({ length: configuredTableCount }, (_, idx) => idx + 1).map(
+                        (num) => (
+                          <option key={num} value={`mesa:${num}`}>
+                            Mesa #{num}
+                          </option>
+                        )
+                      )}
+                    </select>
+                  )}
+                </div>
+              </div>
             </div>
 
             {filteredOrders.length > 0 && (
@@ -736,12 +1006,27 @@ export function AdminPanel({
                       }}
                     >
                       <div>
-                        <strong>
-                          Pedido #{order.code} · {order.customer}
-                        </strong>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <strong>
+                            Pedido #{order.code} · {order.customer}
+                          </strong>
+                          {order.deliveryType === 'mesa' && order.tableNumber ? (
+                            <span className="table-order-badge">
+                              <Utensils size={12} />
+                              Mesa #{order.tableNumber}
+                            </span>
+                          ) : null}
+                        </div>
                         <div style={{ fontSize: '0.82rem', color: '#6f7a74' }}>
-                          {formatTicketDateTime(order.createdAt)} · {order.phone} · {order.address} ·{' '}
-                          {order.paymentMethod}
+                          {formatTicketDateTime(order.createdAt)} · {order.phone} ·{' '}
+                          {order.deliveryType === 'mesa'
+                            ? order.tableNumber
+                              ? `En mesa · Mesa #${order.tableNumber}`
+                              : 'En mesa'
+                            : order.deliveryType === 'recoger'
+                            ? 'Recoger en local'
+                            : order.address}{' '}
+                          · {order.paymentMethod}
                         </div>
                       </div>
                       <span className={`status-badge ${meta.badgeClass}`}>{meta.label}</span>
@@ -839,7 +1124,9 @@ export function AdminPanel({
                     ingredients: '',
                     image: '',
                     active: true,
-                    featured: false
+                    featured: false,
+                    stock: null,
+                    lowStockThreshold: DEFAULT_LOW_STOCK_THRESHOLD
                   })
                 }
               >
@@ -849,7 +1136,10 @@ export function AdminPanel({
             </div>
 
             <div className="dishes-grid">
-              {products.map((p) => (
+              {products.map((p) => {
+                const stockStatus = getProductStockStatus(p);
+                const normalizedStock = normalizeStock(p.stock);
+                return (
                 <div key={p.id} className="dish-card">
                   <div
                     className="dish-media"
@@ -863,6 +1153,15 @@ export function AdminPanel({
                         <UtensilsCrossed size={24} />
                       </div>
                     )}
+                    {stockStatus === 'low' && normalizedStock !== null && (
+                      <span className="badge-low-stock">
+                        <AlertTriangle size={11} />
+                        Stock bajo ({normalizedStock})
+                      </span>
+                    )}
+                    {stockStatus === 'out' && normalizedStock === 0 && (
+                      <span className="badge-out-of-stock">Sin stock (0)</span>
+                    )}
                   </div>
                   <div className="dish-body">
                     <div>
@@ -870,9 +1169,20 @@ export function AdminPanel({
                         {p.name}
                       </h3>
                       <p className="dish-desc">{p.description}</p>
-                      <strong className="dish-price">
-                        {formatMoney(p.price, settings.currency)}
-                      </strong>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                        <strong className="dish-price">
+                          {formatMoney(p.price, settings.currency)}
+                        </strong>
+                        {normalizedStock !== null && (
+                          <span className={`stock-status-pill is-${stockStatus}`}>
+                            {stockStatus === 'low'
+                              ? `Bajo: ${normalizedStock} un.`
+                              : stockStatus === 'out'
+                              ? 'Agotado (0 un.)'
+                              : `Stock: ${normalizedStock} un.`}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div
@@ -923,7 +1233,8 @@ export function AdminPanel({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {editingProduct && (
@@ -1019,6 +1330,127 @@ export function AdminPanel({
                         }
                       />
                     </div>
+                    {(() => {
+                      const hasTrackedStock = normalizeStock(editingProduct.stock) !== null;
+                      const currentStock = normalizeStock(editingProduct.stock) ?? 10;
+                      const threshold = normalizeLowStockThreshold(
+                        editingProduct.lowStockThreshold
+                      );
+                      const status = getProductStockStatus(editingProduct);
+
+                      return (
+                        <div className="stock-control-card">
+                          <div className="stock-control-header">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <Package size={16} color="#12362a" />
+                              <div>
+                                <strong>Control de inventario y stock</strong>
+                                <div style={{ fontSize: '0.76rem', color: '#6f7a74' }}>
+                                  Muestra alertas visuales cuando queden pocas unidades
+                                </div>
+                              </div>
+                            </div>
+                            <label className="stock-checkbox-label">
+                              <input
+                                type="checkbox"
+                                checked={hasTrackedStock}
+                                onChange={(e) =>
+                                  setEditingProduct({
+                                    ...editingProduct,
+                                    stock: e.target.checked ? currentStock : null,
+                                    lowStockThreshold: threshold
+                                  })
+                                }
+                              />
+                              <span>Limitar stock</span>
+                            </label>
+                          </div>
+
+                          {hasTrackedStock && (
+                            <div className="stock-control-body">
+                              <div className="stock-inputs-row">
+                                <div className="field">
+                                  <label htmlFor="product-stock-input">Stock disponible</label>
+                                  <div className="stepper-row">
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm"
+                                      aria-label="Reducir stock"
+                                      onClick={() =>
+                                        setEditingProduct({
+                                          ...editingProduct,
+                                          stock: Math.max(0, currentStock - 1)
+                                        })
+                                      }
+                                    >
+                                      <Minus size={14} />
+                                    </button>
+                                    <input
+                                      id="product-stock-input"
+                                      type="number"
+                                      min={0}
+                                      value={currentStock}
+                                      onChange={(e) =>
+                                        setEditingProduct({
+                                          ...editingProduct,
+                                          stock: Math.max(0, Math.floor(Number(e.target.value) || 0))
+                                        })
+                                      }
+                                      style={{ width: '90px', textAlign: 'center', fontWeight: 700 }}
+                                    />
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm"
+                                      aria-label="Aumentar stock"
+                                      onClick={() =>
+                                        setEditingProduct({
+                                          ...editingProduct,
+                                          stock: currentStock + 1
+                                        })
+                                      }
+                                    >
+                                      <Plus size={14} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="field">
+                                  <label htmlFor="product-threshold-input">
+                                    Alerta stock bajo (&le;)
+                                  </label>
+                                  <input
+                                    id="product-threshold-input"
+                                    type="number"
+                                    min={1}
+                                    value={threshold}
+                                    onChange={(e) =>
+                                      setEditingProduct({
+                                        ...editingProduct,
+                                        lowStockThreshold: Math.max(
+                                          1,
+                                          Math.floor(Number(e.target.value) || 1)
+                                        )
+                                      })
+                                    }
+                                    style={{ width: '110px' }}
+                                  />
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                <span className={`stock-status-pill is-${status}`}>
+                                  {status === 'out'
+                                    ? 'Agotado (0 unidades disponibles)'
+                                    : status === 'low'
+                                    ? `Alerta: Nivel bajo de inventario (${currentStock} un.)`
+                                    : `Stock saludable (${currentStock} un.)`}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                       <button
                         type="button"
@@ -1306,6 +1738,74 @@ export function AdminPanel({
                     }
                   />
                 </div>
+              </div>
+              <div className="field">
+                <label htmlFor="settings-table-count">Cantidad de mesas numeradas</label>
+                <div className="stepper-row">
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    aria-label="Disminuir cantidad de mesas"
+                    onClick={() =>
+                      setSettingsForm((prev) => ({
+                        ...prev,
+                        tableCount: Math.max(0, (prev.tableCount || 0) - 1)
+                      }))
+                    }
+                  >
+                    <Minus size={15} />
+                  </button>
+                  <input
+                    id="settings-table-count"
+                    type="number"
+                    min={0}
+                    max={200}
+                    value={settingsForm.tableCount}
+                    onChange={(e) => {
+                      const parsed = Math.max(
+                        0,
+                        Math.min(200, Math.floor(Number(e.target.value) || 0))
+                      );
+                      setSettingsForm({ ...settingsForm, tableCount: parsed });
+                    }}
+                    style={{ maxWidth: '110px', textAlign: 'center', fontWeight: 700 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    aria-label="Aumentar cantidad de mesas"
+                    onClick={() =>
+                      setSettingsForm((prev) => ({
+                        ...prev,
+                        tableCount: Math.min(200, (prev.tableCount || 0) + 1)
+                      }))
+                    }
+                  >
+                    <Plus size={15} />
+                  </button>
+                  <span style={{ fontSize: '0.8rem', color: '#6f7a74' }}>
+                    {settingsForm.tableCount > 0
+                      ? `Mesas habilitadas: 1 a ${settingsForm.tableCount}`
+                      : 'Servicio en mesa deshabilitado'}
+                  </span>
+                </div>
+                {settingsForm.tableCount > 0 && (
+                  <div className="tables-preview-chips" aria-label="Vista previa de mesas numeradas">
+                    {Array.from(
+                      { length: Math.min(settingsForm.tableCount, 24) },
+                      (_, idx) => idx + 1
+                    ).map((num) => (
+                      <span key={num} className="table-order-badge">
+                        Mesa #{num}
+                      </span>
+                    ))}
+                    {settingsForm.tableCount > 24 && (
+                      <span className="table-order-badge">
+                        +{settingsForm.tableCount - 24} mesas más
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
               <div className="field">
                 <label>Métodos de pago (separados por coma)</label>

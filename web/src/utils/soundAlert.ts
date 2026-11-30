@@ -24,9 +24,10 @@ function getOrCreateAudioContext(): AudioContext | null {
 
 export function getSoundAlertPreference(): boolean {
   try {
-    return window.localStorage.getItem(SOUND_ALERT_STORAGE_KEY) === 'true';
+    const raw = window.localStorage.getItem(SOUND_ALERT_STORAGE_KEY);
+    return raw === null ? true : raw === 'true';
   } catch {
-    return false;
+    return true;
   }
 }
 

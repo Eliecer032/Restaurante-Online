@@ -93,6 +93,15 @@ interface RestaurantDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrders(orders: List<OrderEntity>)
 
+    @Query("DELETE FROM orders")
+    suspend fun deleteAllOrders()
+
+    @Transaction
+    suspend fun replaceOrders(orders: List<OrderEntity>) {
+        deleteAllOrders()
+        insertOrders(orders)
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrder(order: OrderEntity)
 

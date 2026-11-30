@@ -50,7 +50,15 @@ object OrderTicketPrinter {
             appendLine(separator)
             appendLine("Cliente: ${order.customer}")
             appendLine("Teléfono: ${order.phone}")
-            appendLine("Entrega: ${if (order.deliveryType == "domicilio") "Domicilio" else "Recoger en restaurante"}")
+            val plainDeliveryLabel = when (order.deliveryType) {
+                "domicilio" -> "Domicilio"
+                "mesa" -> if ((order.tableNumber ?: 0) > 0) "En mesa (Mesa #${order.tableNumber})" else "En mesa"
+                else -> "Recoger en restaurante"
+            }
+            appendLine("Entrega: $plainDeliveryLabel")
+            if (order.deliveryType == "mesa" && (order.tableNumber ?: 0) > 0) {
+                appendLine("Mesa: #${order.tableNumber}")
+            }
             if (order.deliveryType == "domicilio" && order.address.isNotBlank()) {
                 appendLine("Dirección: ${order.address}")
             }
@@ -89,7 +97,14 @@ object OrderTicketPrinter {
             "<p class=\"meta\">Tel: ${escapeHtml(settings.phone)}</p>"
         } else ""
 
-        val deliveryLabel = if (order.deliveryType == "domicilio") "Domicilio" else "Recoger en local"
+        val deliveryLabel = when (order.deliveryType) {
+            "domicilio" -> "Domicilio"
+            "mesa" -> if ((order.tableNumber ?: 0) > 0) "En mesa (Mesa #${order.tableNumber})" else "En mesa"
+            else -> "Recoger en local"
+        }
+        val tableRow = if (order.deliveryType == "mesa" && (order.tableNumber ?: 0) > 0) {
+            "<div class=\"row\"><span>Mesa:</span><span class=\"val\"><strong>Mesa #${order.tableNumber}</strong></span></div>"
+        } else ""
         val deliveryAddrRow = if (order.deliveryType == "domicilio" && order.address.isNotBlank()) {
             "<div class=\"row\"><span>Dirección:</span><span class=\"val\">${escapeHtml(order.address)}</span></div>"
         } else ""
@@ -191,6 +206,7 @@ object OrderTicketPrinter {
                 <div class="row"><span>Cliente:</span><span class="val">${escapeHtml(order.customer)}</span></div>
                 <div class="row"><span>Teléfono:</span><span class="val">${escapeHtml(order.phone)}</span></div>
                 <div class="row"><span>Entrega:</span><span class="val">$deliveryLabel</span></div>
+                $tableRow
                 $deliveryAddrRow
                 <div class="row"><span>Pago:</span><span class="val">${escapeHtml(order.paymentMethod)}</span></div>
                 $notesBlock

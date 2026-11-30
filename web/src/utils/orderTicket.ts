@@ -26,7 +26,16 @@ export function buildPlainTextTicket(
     line,
     `Cliente: ${order.customer}`,
     `Teléfono: ${order.phone}`,
-    `Entrega: ${order.deliveryType === 'domicilio' ? 'Domicilio' : 'Recoger en restaurante'}`,
+    `Entrega: ${
+      order.deliveryType === 'domicilio'
+        ? 'Domicilio'
+        : order.deliveryType === 'mesa'
+        ? `En mesa${order.tableNumber ? ` (Mesa #${order.tableNumber})` : ''}`
+        : 'Recoger en restaurante'
+    }`,
+    ...(order.deliveryType === 'mesa' && order.tableNumber
+      ? [`Mesa: #${order.tableNumber}`]
+      : []),
     ...(order.deliveryType === 'domicilio' && order.address.trim()
       ? [`Dirección: ${order.address.trim()}`]
       : []),

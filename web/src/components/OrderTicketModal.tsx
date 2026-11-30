@@ -111,9 +111,19 @@ export function OrderTicketModal({
             <div className="ticket-row">
               <span>Entrega:</span>
               <span>
-                {order.deliveryType === 'domicilio' ? 'Domicilio' : 'Recoger en local'}
+                {order.deliveryType === 'domicilio'
+                  ? 'Domicilio'
+                  : order.deliveryType === 'mesa'
+                  ? `En mesa${order.tableNumber ? ` (Mesa #${order.tableNumber})` : ''}`
+                  : 'Recoger en local'}
               </span>
             </div>
+            {order.deliveryType === 'mesa' && order.tableNumber && (
+              <div className="ticket-row">
+                <span>Mesa:</span>
+                <strong>Mesa #{order.tableNumber}</strong>
+              </div>
+            )}
             {order.deliveryType === 'domicilio' && order.address.trim() && (
               <div className="ticket-row">
                 <span>Dirección:</span>

@@ -15,8 +15,14 @@ data class Product(
     val ingredients: String = "",
     val image: String = "",
     val active: Boolean = true,
-    val featured: Boolean = false
-)
+    val featured: Boolean = false,
+    val stock: Int? = null,
+    val lowStockThreshold: Int = 5
+) {
+    fun effectiveLowStockThreshold(): Int = lowStockThreshold.coerceAtLeast(1)
+    fun isOutOfStock(): Boolean = !active || (stock != null && stock <= 0)
+    fun isLowStock(): Boolean = active && stock != null && stock > 0 && stock <= effectiveLowStockThreshold()
+}
 
 data class DailyMenu(
     val id: String,
@@ -72,7 +78,8 @@ data class Order(
     val code: String, // e.g. "0001"
     val customer: String,
     val phone: String,
-    val deliveryType: String, // "domicilio" or "recoger"
+    val deliveryType: String, // "domicilio", "recoger", or "mesa"
+    val tableNumber: Int? = null,
     val address: String,
     val paymentMethod: String,
     val notes: String = "",
@@ -119,7 +126,8 @@ data class RestaurantSettings(
     val instagram: String = "https://instagram.com",
     val facebook: String = "https://facebook.com",
     val tiktok: String = "",
-    val adminPin: String = "2398"
+    val adminPin: String = "2398",
+    val tableCount: Int = 10
 )
 
 data class FirestoreSyncState(
