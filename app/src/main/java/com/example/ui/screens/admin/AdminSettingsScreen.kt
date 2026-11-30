@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.models.RestaurantSettings
+import com.example.ui.components.ImageUploadField
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldAccent
@@ -534,12 +535,16 @@ fun AdminSettingsScreen(
                         modifier = Modifier.fillMaxWidth().testTag("settings_about_image_input")
                     )
 
-                    OutlinedTextField(
+                    ImageUploadField(
+                        label = "Logo del restaurante (reemplaza el badge de texto)",
                         value = logo,
                         onValueChange = { logo = it },
-                        label = { Text("URL del Logo (opcional)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_logo_input")
+                        isCircularPreview = true,
+                        maxDimension = 512,
+                        preserveTransparency = true,
+                        fallbackBadgeText = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "R",
+                        hintText = "Elige una foto de tu galería para reemplazar la inicial circular.",
+                        testTagPrefix = "settings_logo_"
                     )
                 }
             }

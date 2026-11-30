@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,7 +68,13 @@ fun ImageUploadField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCircularPreview: Boolean = false,
+    maxDimension: Int = 800,
+    preserveTransparency: Boolean = false,
+    hintText: String? = null,
+    fallbackBadgeText: String? = null,
+    testTagPrefix: String = ""
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -78,6 +86,7 @@ fun ImageUploadField(
     val previewModel = remember(value) {
         ImageUploadHelper.decodeDataUriToBytes(value) ?: value
     }
+    val previewShape = if (isCircularPreview) CircleShape else RoundedCornerShape(10.dp)
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -87,7 +96,12 @@ fun ImageUploadField(
             isProcessing = true
             errorText = null
             val encoded = withContext(Dispatchers.IO) {
-                ImageUploadHelper.encodeUriToDataUrl(context, uri)
+                ImageUploadHelper.encodeUriToDataUrl(
+                    context = context,
+                    uri = uri,
+                    maxDimension = maxDimension,
+                    preserveTransparency = preserveTransparency
+                )
             }
             isProcessing = false
             if (encoded != null) {
@@ -122,9 +136,13 @@ fun ImageUploadField(
             Box(
                 modifier = Modifier
                     .size(76.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(CreamSurface)
-                    .border(1.dp, CardBorder, RoundedCornerShape(10.dp)),
+                    .clip(previewShape)
+                    .background(if (isCircularPreview && !hasImage && !fallbackBadgeText.isNullOrBlank()) EmeraldPrimary else CreamSurface)
+                    .border(
+                        width = if (isCircularPreview) 2.dp else 1.dp,
+                        color = if (isCircularPreview) GoldAccent else CardBorder,
+                        shape = previewShape
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 when {
@@ -144,6 +162,15 @@ fun ImageUploadField(
                             contentDescription = "Vista previa de la foto",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    !fallbackBadgeText.isNullOrBlank() -> {
+                        Text(
+                            text = fallbackBadgeText,
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 28.sp,
+                            color = GoldAccent
                         )
                     }
                     else -> {
@@ -177,7 +204,7 @@ fun ImageUploadField(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier
                             .height(36.dp)
-                            .testTag("upload_photo_button")
+                            .testTag("${testTagPrefix}upload_photo_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.AddPhotoAlternate,
@@ -186,7 +213,7 @@ fun ImageUploadField(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (hasImage) "Cambiar" else "Subir foto",
+                            text = if (hasImage) "Cambiar" else "Galería",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -202,7 +229,7 @@ fun ImageUploadField(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .height(36.dp)
-                                .testTag("remove_photo_button")
+                                .testTag("${testTagPrefix}remove_photo_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteOutline,
@@ -220,11 +247,11 @@ fun ImageUploadField(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = EmeraldPrimary,
-                        modifier = Modifier.testTag("uploaded_photo_badge")
+                        modifier = Modifier.testTag("${testTagPrefix}uploaded_photo_badge")
                     )
                 } else {
                     Text(
-                        text = "Selecciona una foto de la galería o pega una URL abajo",
+                        text = hintText ?: "Selecciona una foto de la galería o pega una URL abajo",
                         fontSize = 11.sp,
                         color = MutedText
                     )
@@ -256,7 +283,7 @@ fun ImageUploadField(
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("image_url_input"),
+                .testTag("${testTagPrefix}image_url_input"),
             shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = GoldAccent,

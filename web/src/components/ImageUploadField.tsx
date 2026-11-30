@@ -8,6 +8,12 @@ interface ImageUploadFieldProps {
   onChange: (nextValue: string) => void;
   inputId?: string;
   placeholder?: string;
+  previewShape?: 'square' | 'circle';
+  preserveTransparency?: boolean;
+  maxDimension?: number;
+  emptyLabel?: string;
+  hintText?: string;
+  fallbackText?: string;
 }
 
 export function ImageUploadField({
@@ -15,7 +21,13 @@ export function ImageUploadField({
   value,
   onChange,
   inputId = 'dish-image-url',
-  placeholder = 'https://... (o sube una foto arriba)'
+  placeholder = 'https://... (o sube una foto arriba)',
+  previewShape = 'square',
+  preserveTransparency = false,
+  maxDimension = 800,
+  emptyLabel = 'Sin foto',
+  hintText,
+  fallbackText
 }: ImageUploadFieldProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -30,7 +42,9 @@ export function ImageUploadField({
     setError(null);
     setIsProcessing(true);
     try {
-      const dataUrl = await processDishImageFile(file);
+      const dataUrl = await processDishImageFile(file, maxDimension, 0.82, {
+        preserveTransparency
+      });
       onChange(dataUrl);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cargar la imagen.');
@@ -65,13 +79,19 @@ export function ImageUploadField({
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
       >
-        <div className="image-upload-preview">
+        <div
+          className={`image-upload-preview ${previewShape === 'circle' ? 'is-circle' : ''}`}
+        >
           {hasImage ? (
-            <img src={value} alt="Vista previa del plato" />
+            <img src={value} alt={`Vista previa de ${label}`} />
+          ) : fallbackText ? (
+            <div className="image-upload-fallback-badge" title="Badge actual de texto">
+              <span>{fallbackText}</span>
+            </div>
           ) : (
             <div className="image-upload-empty">
               <ImagePlus size={22} />
-              <span>Sin foto</span>
+              <span>{emptyLabel}</span>
             </div>
           )}
         </div>
@@ -97,7 +117,7 @@ export function ImageUploadField({
                 ? 'Procesando...'
                 : hasImage
                 ? 'Cambiar foto'
-                : 'Subir foto'}
+                : 'Subir de galería'}
             </button>
 
             {hasImage && (
@@ -117,8 +137,9 @@ export function ImageUploadField({
 
           <span className="image-upload-hint">
             {hasUploadedData
-              ? 'Foto subida desde tu dispositivo (optimizada)'
-              : 'Sube una imagen JPG, PNG o WebP desde tu dispositivo o arrástrala aquí.'}
+              ? 'Imagen cargada desde tu dispositivo (lista para sincronizar)'
+              : hintText ||
+                'Sube una imagen JPG, PNG o WebP desde tu dispositivo o arrástrala aquí.'}
           </span>
 
           {hasUploadedData && (

@@ -1993,6 +1993,20 @@ export function AdminPanel({
                   }
                 />
               </div>
+              <ImageUploadField
+                label="Logo del restaurante (reemplaza el badge de texto)"
+                inputId="settings-logo-url"
+                value={settingsForm.logo}
+                onChange={(nextLogo) =>
+                  setSettingsForm({ ...settingsForm, logo: nextLogo })
+                }
+                previewShape="circle"
+                preserveTransparency
+                maxDimension={512}
+                fallbackText={settingsForm.name.slice(0, 1).toUpperCase() || 'R'}
+                hintText="Selecciona una foto de la galería para reemplazar el badge circular con inicial."
+                placeholder="https://... (o sube tu logo desde la galería)"
+              />
               <div className="field">
                 <label>Descripción</label>
                 <textarea

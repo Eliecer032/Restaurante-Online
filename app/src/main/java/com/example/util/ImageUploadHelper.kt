@@ -35,7 +35,8 @@ object ImageUploadHelper {
     fun encodeBitmapToDataUrl(
         bitmap: Bitmap,
         maxDimension: Int = 800,
-        quality: Int = 78
+        quality: Int = 78,
+        preserveTransparency: Boolean = false
     ): String {
         val width = bitmap.width.coerceAtLeast(1)
         val height = bitmap.height.coerceAtLeast(1)
@@ -51,9 +52,16 @@ object ImageUploadHelper {
 
         return try {
             val output = ByteArrayOutputStream()
-            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(10, 100), output)
-            val base64 = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
-            "data:image/jpeg;base64,$base64"
+            val usePng = preserveTransparency && scaledBitmap.hasAlpha()
+            if (usePng) {
+                scaledBitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                val base64 = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                "data:image/png;base64,$base64"
+            } else {
+                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(10, 100), output)
+                val base64 = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                "data:image/jpeg;base64,$base64"
+            }
         } finally {
             if (scaledBitmap !== bitmap) {
                 scaledBitmap.recycle()
@@ -65,7 +73,8 @@ object ImageUploadHelper {
         context: Context,
         uri: Uri,
         maxDimension: Int = 800,
-        quality: Int = 78
+        quality: Int = 78,
+        preserveTransparency: Boolean = false
     ): String? {
         val boundsOptions = BitmapFactory.Options().apply {
             inJustDecodeBounds = true
@@ -91,7 +100,12 @@ object ImageUploadHelper {
         } ?: return null
 
         return try {
-            encodeBitmapToDataUrl(decoded, maxDimension = maxDimension, quality = quality)
+            encodeBitmapToDataUrl(
+                decoded,
+                maxDimension = maxDimension,
+                quality = quality,
+                preserveTransparency = preserveTransparency
+            )
         } finally {
             decoded.recycle()
         }

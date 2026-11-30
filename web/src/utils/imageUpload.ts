@@ -7,7 +7,8 @@ export function isUploadedDataImage(value: string): boolean {
 export async function processDishImageFile(
   file: File,
   maxDimension = 800,
-  quality = 0.78
+  quality = 0.78,
+  options: { preserveTransparency?: boolean } = {}
 ): Promise<string> {
   if (!file.type.startsWith('image/')) {
     throw new Error('Selecciona un archivo de imagen válido (JPG, PNG o WebP).');
@@ -38,6 +39,16 @@ export async function processDishImageFile(
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       throw new Error('Tu navegador no permite procesar imágenes.');
+    }
+
+    const keepAlpha =
+      Boolean(options.preserveTransparency) &&
+      (file.type === 'image/png' || file.type === 'image/webp');
+
+    if (keepAlpha) {
+      ctx.clearRect(0, 0, targetWidth, targetHeight);
+      ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+      return canvas.toDataURL('image/png');
     }
 
     ctx.fillStyle = '#ffffff';

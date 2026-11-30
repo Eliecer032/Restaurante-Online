@@ -5,7 +5,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import com.example.data.models.RestaurantSettings
 import com.example.ui.components.ImageUploadField
+import com.example.ui.components.RestaurantLogoBadge
+import com.example.ui.screens.admin.AdminSettingsScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.util.ImageUploadHelper
 import org.junit.Assert.assertFalse
@@ -39,6 +43,19 @@ class ImageUploadHelperTest {
     }
 
     @Test
+    fun `encodeBitmapToDataUrl preserves png transparency for logos when requested`() {
+        val bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+        val dataUrl = ImageUploadHelper.encodeBitmapToDataUrl(
+            bitmap = bitmap,
+            maxDimension = 512,
+            preserveTransparency = true
+        )
+
+        assertTrue(dataUrl.startsWith("data:image/png;base64,"))
+        assertNotNull(ImageUploadHelper.decodeDataUriToBytes(dataUrl))
+    }
+
+    @Test
     fun `decodeDataUriToBytes ignores regular https urls`() {
         assertFalse(ImageUploadHelper.isDataImageUri("https://images.unsplash.com/photo.jpg"))
         assertNull(ImageUploadHelper.decodeDataUriToBytes("https://images.unsplash.com/photo.jpg"))
@@ -65,5 +82,59 @@ class ImageUploadHelperTest {
         composeTestRule.onNodeWithTag("remove_photo_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("uploaded_photo_badge").assertIsDisplayed()
         composeTestRule.onNodeWithTag("image_url_input").assertIsDisplayed()
+    }
+
+    @Test
+    fun `restaurant logo badge switches from text initial to uploaded logo image`() {
+        val sampleBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val sampleDataUrl = ImageUploadHelper.encodeBitmapToDataUrl(
+            bitmap = sampleBitmap,
+            maxDimension = 512,
+            preserveTransparency = true
+        )
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                RestaurantLogoBadge(
+                    logoUrl = sampleDataUrl,
+                    restaurantName = "La Casona"
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("restaurant_logo_image").assertIsDisplayed()
+    }
+
+    @Test
+    fun `restaurant logo badge shows initial letter when logo is blank`() {
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                RestaurantLogoBadge(
+                    logoUrl = "",
+                    restaurantName = "La Casona"
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("restaurant_logo_text_badge").assertIsDisplayed()
+        composeTestRule.onNodeWithText("L").assertIsDisplayed()
+    }
+
+    @Test
+    fun `admin settings screen exposes gallery upload button for restaurant logo`() {
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                AdminSettingsScreen(
+                    settings = RestaurantSettings(name = "La Casona", logo = ""),
+                    onSaveSettings = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("settings_logo_upload_photo_button")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }

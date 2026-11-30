@@ -44,6 +44,7 @@ import com.example.data.models.OrderStatus
 import com.example.data.models.OrderStatusChange
 import com.example.data.models.Product
 import com.example.ui.components.CartBottomAppBar
+import com.example.ui.components.RestaurantLogoBadge
 import com.example.ui.screens.admin.*
 import com.example.ui.screens.client.*
 import com.example.ui.theme.*
@@ -176,22 +177,10 @@ class MainActivity : ComponentActivity() {
                                         currentTab = MainTab.HOME
                                     }
                                 ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = EmeraldPrimary,
-                                        border = BorderStroke(1.5.dp, GoldAccent),
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = "R",
-                                                fontFamily = FontFamily.Serif,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 20.sp,
-                                                color = GoldAccent
-                                            )
-                                        }
-                                    }
+                                    RestaurantLogoBadge(
+                                        logoUrl = settings.logo,
+                                        restaurantName = settings.name
+                                    )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
                                         Text(
