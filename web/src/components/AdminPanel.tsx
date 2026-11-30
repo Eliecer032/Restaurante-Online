@@ -1,5 +1,7 @@
 import {
   AlertTriangle,
+  Bell,
+  BellOff,
   BellRing,
   Calendar,
   Check,
@@ -53,6 +55,17 @@ import {
   unlockAudioAlert
 } from '../utils/soundAlert';
 import {
+  formatAdminTabTitle,
+  formatPushPermissionLabel,
+  getNotificationPermission,
+  getWebPushPreference,
+  registerWebPushServiceWorker,
+  requestWebPushPermission,
+  saveWebPushPreference,
+  triggerOrderWebPushNotification,
+  type WebPushPermissionState
+} from '../utils/webPushNotifications';
+import {
   DEFAULT_LOW_STOCK_THRESHOLD,
   getProductStockStatus,
   normalizeLowStockThreshold,
@@ -63,6 +76,7 @@ import { ImageUploadField } from './ImageUploadField';
 import { OrderDetailModal } from './OrderDetailModal';
 import { OrderTicketModal } from './OrderTicketModal';
 import { SalesAnalyticsPanel } from './SalesAnalyticsPanel';
+import { TableHeatmapPanel } from './TableHeatmapPanel';
 
 interface AdminPinModalProps {
   open: boolean;
@@ -171,7 +185,7 @@ interface AdminPanelProps {
   onExit: () => void;
 }
 
-type AdminTab = 'dashboard' | 'orders' | 'products' | 'categories' | 'daily' | 'settings';
+type AdminTab = 'dashboard' | 'orders' | 'tables' | 'products' | 'categories' | 'daily' | 'settings';
 type OrdersSyncStatus = 'ok' | 'syncing' | 'paused' | 'error';
 
 const ORDERS_POLL_SECONDS = 60;
@@ -200,6 +214,12 @@ export function AdminPanel({
   const [soundAlertEnabled, setSoundAlertEnabled] = useState<boolean>(() =>
     getSoundAlertPreference()
   );
+  const [webPushEnabled, setWebPushEnabled] = useState<boolean>(() => getWebPushPreference());
+  const [pushPermission, setPushPermission] = useState<WebPushPermissionState>(() =>
+    getNotificationPermission()
+  );
+  const [swReady, setSwReady] = useState<boolean>(false);
+  const [hasPushSubscription, setHasPushSubscription] = useState<boolean>(false);
   const [isRefreshingOrders, setIsRefreshingOrders] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] = useState<OrdersSyncStatus>('ok');
   const [lastSyncedAt, setLastSyncedAt] = useState<number>(() => Date.now());
@@ -231,6 +251,15 @@ export function AdminPanel({
   const alertedPendingOrderIdsRef = useRef<Set<string> | null>(null);
   const lastHandledArrivalSeqRef = useRef<number>(0);
   const soundAlertEnabledRef = useRef<boolean>(soundAlertEnabled);
+  const webPushEnabledRef = useRef<boolean>(webPushEnabled);
+  webPushEnabledRef.current = webPushEnabled;
+  const pushPermissionRef = useRef<WebPushPermissionState>(pushPermission);
+  pushPermissionRef.current = pushPermission;
+  const swRegistrationRef = useRef<ServiceWorkerRegistration | null>(null);
+  const baseTitleRef = useRef<string>(
+    typeof document !== 'undefined' ? document.title : 'Panel Administrativo'
+  );
+  const latestBackgroundOrderCodeRef = useRef<string>('');
   const tabRef = useRef<AdminTab>(tab);
   tabRef.current = tab;
   const fadeTimersRef = useRef<number[]>([]);
@@ -238,6 +267,7 @@ export function AdminPanel({
     () => new Set()
   );
   const [unreadCloudOrdersCount, setUnreadCloudOrdersCount] = useState<number>(0);
+  const [backgroundAlertsCount, setBackgroundAlertsCount] = useState<number>(0);
   const [visualOrderAlert, setVisualOrderAlert] = useState<{
     orders: Order[];
     receivedAt: number;
@@ -314,10 +344,21 @@ export function AdminPanel({
       const pendingOnes = unalerted.filter((o) => o.status === 'PENDIENTE');
       const alertBatch = pendingOnes.length > 0 ? pendingOnes : unalerted;
 
-      if (soundAlertEnabledRef.current && pendingOnes.length > 0) {
+      if (soundAlertEnabledRef.current && alertBatch.length > 0) {
         void playNewOrderAlert();
-      } else if (soundAlertEnabledRef.current && unalerted.length > 0) {
-        void playNewOrderAlert();
+      }
+
+      if (webPushEnabledRef.current && pushPermissionRef.current === 'granted') {
+        void triggerOrderWebPushNotification(alertBatch, settings.currency, {
+          registration: swRegistrationRef.current
+        });
+      }
+
+      const isBackgrounded =
+        typeof document !== 'undefined' && (document.hidden || !document.hasFocus());
+      if (isBackgrounded) {
+        latestBackgroundOrderCodeRef.current = alertBatch[0]?.code || '';
+        setBackgroundAlertsCount((prev) => prev + alertBatch.length);
       }
 
       const now = Date.now();
@@ -341,7 +382,7 @@ export function AdminPanel({
           : ' · Domicilio';
       onNotify(`Nuevo pedido #${latest.code} · ${latest.customer}${serviceInfo}`);
     },
-    [markOrdersFadeIn, onNotify]
+    [markOrdersFadeIn, onNotify, settings.currency]
   );
 
   useEffect(() => {
@@ -427,7 +468,79 @@ export function AdminPanel({
     }
   };
 
-  const handleTestSoundAlert = async () => {
+  const handleToggleWebPush = async () => {
+    const currentPermission = getNotificationPermission();
+    setPushPermission(currentPermission);
+
+    if (currentPermission === 'unsupported') {
+      onNotify('Este navegador no soporta notificaciones Web Push');
+      return;
+    }
+
+    if (currentPermission === 'denied') {
+      onNotify(
+        'Las notificaciones están bloqueadas en el navegador; habilítalas en Configuración del sitio'
+      );
+      return;
+    }
+
+    if (currentPermission === 'default') {
+      await unlockAudioAlert();
+      const vapidKey = import.meta.env.VITE_WEB_PUSH_VAPID_KEY as string | undefined;
+      const result = await requestWebPushPermission(vapidKey);
+      setPushPermission(result.permission);
+      if (result.registration) {
+        swRegistrationRef.current = result.registration;
+        setSwReady(true);
+      }
+      setHasPushSubscription(result.hasPushSubscription);
+
+      if (result.permission === 'granted') {
+        setWebPushEnabled(true);
+        webPushEnabledRef.current = true;
+        saveWebPushPreference(true);
+        const previewOrder: Order = ordersRef.current[0] || {
+          id: 'push_ready',
+          code: '0000',
+          customer: 'Sistema de pedidos',
+          phone: settings.phone || '+573005199637',
+          deliveryType: 'mesa',
+          tableNumber: 1,
+          address: 'Mesa #1',
+          paymentMethod: 'Efectivo',
+          notes: '',
+          items: [],
+          subtotal: 0,
+          deliveryCost: 0,
+          total: 0,
+          status: 'PENDIENTE',
+          createdAt: Date.now()
+        };
+        await triggerOrderWebPushNotification([previewOrder], settings.currency, {
+          force: true,
+          isTest: true,
+          registration: result.registration
+        });
+        onNotify('Notificaciones Web Push activadas incluso en segundo plano');
+      } else {
+        onNotify('No se concedió el permiso de notificaciones del navegador');
+      }
+      return;
+    }
+
+    const next = !webPushEnabled;
+    setWebPushEnabled(next);
+    webPushEnabledRef.current = next;
+    saveWebPushPreference(next);
+    if (next) {
+      await unlockAudioAlert();
+      onNotify('Notificaciones Web Push activadas');
+    } else {
+      onNotify('Notificaciones Web Push pausadas');
+    }
+  };
+
+  const handleTestWebPushAlert = async () => {
     await unlockAudioAlert();
     const played = await playNewOrderAlert();
     const previewOrder: Order = ordersRef.current[0] || {
@@ -447,6 +560,36 @@ export function AdminPanel({
       status: 'PENDIENTE',
       createdAt: Date.now()
     };
+
+    const currentPermission = getNotificationPermission();
+    setPushPermission(currentPermission);
+    let pushSent = false;
+
+    if (currentPermission === 'default') {
+      const vapidKey = import.meta.env.VITE_WEB_PUSH_VAPID_KEY as string | undefined;
+      const permResult = await requestWebPushPermission(vapidKey);
+      setPushPermission(permResult.permission);
+      if (permResult.registration) {
+        swRegistrationRef.current = permResult.registration;
+        setSwReady(true);
+      }
+      if (permResult.permission === 'granted') {
+        const pushRes = await triggerOrderWebPushNotification([previewOrder], settings.currency, {
+          force: true,
+          isTest: true,
+          registration: permResult.registration
+        });
+        pushSent = pushRes.sent;
+      }
+    } else if (currentPermission === 'granted') {
+      const pushRes = await triggerOrderWebPushNotification([previewOrder], settings.currency, {
+        force: true,
+        isTest: true,
+        registration: swRegistrationRef.current
+      });
+      pushSent = pushRes.sent;
+    }
+
     const now = Date.now();
     setVisualOrderAlert({
       orders: [previewOrder],
@@ -454,10 +597,96 @@ export function AdminPanel({
       pulseId: now,
       isTest: true
     });
-    if (!played) {
-      onNotify('El navegador bloqueó el audio; interactúa con la página e inténtalo de nuevo');
+
+    if (pushSent && played) {
+      onNotify('Prueba Push visual y sonora enviada');
+    } else if (pushSent) {
+      onNotify('Notificación Push enviada (revisa el volumen para el sonido)');
+    } else if (!played) {
+      onNotify('El navegador bloqueó el audio o Push; verifica los permisos del sitio');
     }
   };
+
+  useEffect(() => {
+    let active = true;
+    const vapidKey = import.meta.env.VITE_WEB_PUSH_VAPID_KEY as string | undefined;
+
+    void registerWebPushServiceWorker(vapidKey).then((res) => {
+      if (!active) return;
+      swRegistrationRef.current = res.registration;
+      setSwReady(res.registered);
+      setHasPushSubscription(res.hasPushSubscription);
+      setPushPermission(getNotificationPermission());
+    });
+
+    const handleServiceWorkerMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (!data || typeof data !== 'object') return;
+
+      if (data.type === 'RO_FOCUS_ORDER') {
+        window.focus();
+        setTab('orders');
+        setUnreadCloudOrdersCount(0);
+        setBackgroundAlertsCount(0);
+        if (typeof data.orderId === 'string' && data.orderId) {
+          const exists = ordersRef.current.some((o) => o.id === data.orderId);
+          if (exists) {
+            setDetailOrderId(data.orderId);
+          }
+        }
+      } else if (data.type === 'RO_PUSH_RECEIVED') {
+        if (soundAlertEnabledRef.current) {
+          void playNewOrderAlert();
+        }
+        void runOrdersRefresh(false);
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      setPushPermission(getNotificationPermission());
+      if (!document.hidden) {
+        setBackgroundAlertsCount(0);
+        document.title = baseTitleRef.current;
+      }
+    };
+
+    navigator.serviceWorker?.addEventListener('message', handleServiceWorkerMessage);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+
+    return () => {
+      active = false;
+      navigator.serviceWorker?.removeEventListener('message', handleServiceWorkerMessage);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.title = baseTitleRef.current;
+    };
+  }, [runOrdersRefresh]);
+
+  useEffect(() => {
+    if (backgroundAlertsCount <= 0) {
+      document.title = baseTitleRef.current;
+      return;
+    }
+
+    const alertTitle = formatAdminTabTitle(
+      baseTitleRef.current,
+      backgroundAlertsCount,
+      latestBackgroundOrderCodeRef.current
+    );
+    document.title = alertTitle;
+
+    let toggle = true;
+    const flashTimer = window.setInterval(() => {
+      toggle = !toggle;
+      document.title = toggle ? alertTitle : baseTitleRef.current;
+    }, 1200);
+
+    return () => {
+      window.clearInterval(flashTimer);
+      document.title = baseTitleRef.current;
+    };
+  }, [backgroundAlertsCount]);
 
   useEffect(() => {
     if (!autoRefreshEnabled) {
@@ -599,11 +828,43 @@ export function AdminPanel({
                   : cloudSyncActive
                   ? `Nube sincronizada · Última actualización: ${lastSyncedLabel}`
                   : `Modo local · Última actualización: ${lastSyncedLabel}`}
+                {' · '}
+                Push Web: {formatPushPermissionLabel(pushPermission, webPushEnabled)}
+                {swReady ? ' · SW listo' : ''}
+                {hasPushSubscription ? ' · Suscripción VAPID' : ''}
               </span>
             </div>
           </div>
 
           <div className="orders-live-actions">
+            <button
+              type="button"
+              className={`btn btn-sm ${
+                pushPermission === 'granted' && webPushEnabled
+                  ? 'btn-emerald'
+                  : pushPermission === 'denied'
+                  ? 'btn-danger-soft'
+                  : 'btn-gold'
+              }`}
+              aria-pressed={pushPermission === 'granted' && webPushEnabled}
+              onClick={() => void handleToggleWebPush()}
+              title="Configurar notificaciones Push del navegador para alertas en segundo plano"
+            >
+              {pushPermission === 'granted' && webPushEnabled ? (
+                <Bell size={14} />
+              ) : (
+                <BellOff size={14} />
+              )}
+              {pushPermission === 'default'
+                ? 'Activar Push'
+                : pushPermission === 'denied'
+                ? 'Push bloqueado'
+                : pushPermission === 'unsupported'
+                ? 'Sin soporte Push'
+                : webPushEnabled
+                ? 'Push: ON'
+                : 'Push: OFF'}
+            </button>
             <button
               type="button"
               className={`btn btn-sm ${soundAlertEnabled ? 'btn-gold' : 'btn-ghost'}`}
@@ -618,14 +879,14 @@ export function AdminPanel({
               {soundAlertEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
               {soundAlertEnabled ? 'Sonido: ON' : 'Sonido: OFF'}
             </button>
-            {soundAlertEnabled && (
+            {(soundAlertEnabled || (pushPermission === 'granted' && webPushEnabled)) && (
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                onClick={() => void handleTestSoundAlert()}
-                title="Probar alerta sonora"
+                onClick={() => void handleTestWebPushAlert()}
+                title="Probar notificación Push del navegador y alerta sonora"
               >
-                Probar
+                Probar Push
               </button>
             )}
             <button
@@ -658,6 +919,43 @@ export function AdminPanel({
             </button>
           </div>
         </div>
+
+        {pushPermission === 'default' && (
+          <div className="admin-push-callout" role="region" aria-label="Activar notificaciones Push">
+            <div className="admin-push-callout-copy">
+              <BellRing size={18} color="#12362a" />
+              <div>
+                <strong>Recibe alertas aunque cambies de pestaña o aplicación</strong>
+                <span>
+                  Activa las notificaciones Web Push del navegador para ver y escuchar nuevos pedidos
+                  en tiempo real en segundo plano.
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-emerald btn-sm"
+              onClick={() => void handleToggleWebPush()}
+            >
+              Permitir notificaciones Push
+            </button>
+          </div>
+        )}
+
+        {pushPermission === 'denied' && (
+          <div className="admin-push-callout is-blocked" role="status">
+            <div className="admin-push-callout-copy">
+              <BellOff size={18} color="#b03a2e" />
+              <div>
+                <strong>Notificaciones Push bloqueadas por el navegador</strong>
+                <span>
+                  Haz clic en el icono de candado/permisos junto a la barra de direcciones y cambia
+                  «Notificaciones» a «Permitir» para recibir alertas en segundo plano.
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
 
         {visualOrderAlert && visualOrderAlert.orders.length > 0 && (() => {
           const primaryAlertOrder = visualOrderAlert.orders[0];
@@ -759,6 +1057,7 @@ export function AdminPanel({
             [
               ['dashboard', 'Resumen'],
               ['orders', `Pedidos (${orders.length})`],
+              ['tables', `Mesas (${configuredTableCount})`],
               ['products', `Carta (${products.length})`],
               ['categories', 'Categorías'],
               ['daily', 'Menú del día'],
@@ -799,10 +1098,17 @@ export function AdminPanel({
                 <div className="stat-value">{products.length}</div>
                 <div style={{ fontSize: '0.8rem', color: '#6f7a74' }}>Platos en carta</div>
               </div>
-              <div className="stat-card">
+              <button
+                type="button"
+                className="stat-card stat-card-action"
+                onClick={() => setTab('tables')}
+                title="Abrir mapa de calor de rotación y ocupación de mesas"
+              >
                 <div className="stat-value">{configuredTableCount}</div>
-                <div style={{ fontSize: '0.8rem', color: '#6f7a74' }}>Mesas numeradas</div>
-              </div>
+                <div style={{ fontSize: '0.8rem', color: '#6f7a74' }}>
+                  Mesas numeradas · Ver mapa →
+                </div>
+              </button>
               <div className="stat-card">
                 <div className="stat-value">{formatMoney(totalSales, settings.currency)}</div>
                 <div style={{ fontSize: '0.8rem', color: '#6f7a74' }}>Ventas acumuladas</div>
@@ -811,6 +1117,21 @@ export function AdminPanel({
 
             <SalesAnalyticsPanel orders={orders} currency={settings.currency} />
           </div>
+        )}
+
+        {tab === 'tables' && (
+          <TableHeatmapPanel
+            orders={orders}
+            tableCount={configuredTableCount}
+            currency={settings.currency}
+            onInspectOrder={(orderId) => setDetailOrderId(orderId)}
+            onFilterOrdersByTable={(tableNum) => {
+              setServiceFilter(`mesa:${tableNum}`);
+              setTab('orders');
+              setUnreadCloudOrdersCount(0);
+            }}
+            onConfigureTables={() => setTab('settings')}
+          />
         )}
 
         {tab === 'orders' && (
@@ -1790,21 +2111,32 @@ export function AdminPanel({
                   </span>
                 </div>
                 {settingsForm.tableCount > 0 && (
-                  <div className="tables-preview-chips" aria-label="Vista previa de mesas numeradas">
-                    {Array.from(
-                      { length: Math.min(settingsForm.tableCount, 24) },
-                      (_, idx) => idx + 1
-                    ).map((num) => (
-                      <span key={num} className="table-order-badge">
-                        Mesa #{num}
-                      </span>
-                    ))}
-                    {settingsForm.tableCount > 24 && (
-                      <span className="table-order-badge">
-                        +{settingsForm.tableCount - 24} mesas más
-                      </span>
-                    )}
-                  </div>
+                  <>
+                    <div className="tables-preview-chips" aria-label="Vista previa de mesas numeradas">
+                      {Array.from(
+                        { length: Math.min(settingsForm.tableCount, 24) },
+                        (_, idx) => idx + 1
+                      ).map((num) => (
+                        <span key={num} className="table-order-badge">
+                          Mesa #{num}
+                        </span>
+                      ))}
+                      {settingsForm.tableCount > 24 && (
+                        <span className="table-order-badge">
+                          +{settingsForm.tableCount - 24} mesas más
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ marginTop: '6px' }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setTab('tables')}
+                      >
+                        Abrir mapa de calor de mesas →
+                      </button>
+                    </div>
+                  </>
                 )}
               </div>
               <div className="field">

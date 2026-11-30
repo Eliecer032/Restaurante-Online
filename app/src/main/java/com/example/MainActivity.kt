@@ -537,6 +537,15 @@ class MainActivity : ComponentActivity() {
                                             onManualRefresh = { viewModel.refreshOrdersNow(manual = true) }
                                         )
                                     }
+                                    AdminSection.TABLES -> {
+                                        AdminTablesScreen(
+                                            orders = orders,
+                                            tableCount = settings.tableCount,
+                                            currency = settings.currency,
+                                            onClickOrder = { selectedOrderForDetail = it },
+                                            onConfigureTables = { viewModel.setAdminSection(AdminSection.SETTINGS) }
+                                        )
+                                    }
                                     AdminSection.PRODUCTS -> {
                                         AdminProductsScreen(
                                             products = allProducts,

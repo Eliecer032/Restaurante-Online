@@ -36,6 +36,7 @@ enum class AdminSection(val title: String) {
     CATEGORIES("Categorías"),
     MENUS("Menú del día"),
     ORDERS("Pedidos"),
+    TABLES("Mesas"),
     SETTINGS("Configuración")
 }
 
