@@ -1,4 +1,4 @@
-import { Menu, Phone, ShieldCheck, ShoppingCart, X } from 'lucide-react';
+import { ClipboardList, Menu, Phone, ShieldCheck, ShoppingCart, X } from 'lucide-react';
 import { useState } from 'react';
 import type { RestaurantSettings } from '../types/models';
 import { buildTelHref } from '../utils/whatsapp';
@@ -6,16 +6,20 @@ import { buildTelHref } from '../utils/whatsapp';
 interface TopNavbarProps {
   settings: RestaurantSettings;
   cartCount: number;
+  activeOrderCount?: number;
   isAdmin: boolean;
   onOpenCart: () => void;
+  onOpenOrderStatus: () => void;
   onToggleAdmin: () => void;
 }
 
 export function TopNavbar({
   settings,
   cartCount,
+  activeOrderCount = 0,
   isAdmin,
   onOpenCart,
+  onOpenOrderStatus,
   onToggleAdmin
 }: TopNavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -42,6 +46,7 @@ export function TopNavbar({
           <a href="#inicio">Inicio</a>
           <a href="#menu">Carta</a>
           <a href="#menu-dia">Menú del día</a>
+          <a href="#estado-pedido">Mi pedido</a>
           <a href="#nosotros">Nosotros</a>
           <button type="button" onClick={onToggleAdmin}>
             {isAdmin ? 'Ver tienda' : 'Admin'}
@@ -59,6 +64,20 @@ export function TopNavbar({
               <Phone size={15} />
               <span>Llamar al restaurante</span>
             </a>
+          )}
+          {!isAdmin && (
+            <button
+              type="button"
+              className="track-order-nav-btn"
+              onClick={onOpenOrderStatus}
+              aria-label="Ver estado de mi pedido"
+            >
+              <ClipboardList size={15} />
+              <span>Mi pedido</span>
+              {activeOrderCount > 0 && (
+                <span className="cart-badge">{activeOrderCount}</span>
+              )}
+            </button>
           )}
           {!isAdmin && (
             <button
@@ -102,9 +121,23 @@ export function TopNavbar({
           <a href="#menu-dia" onClick={() => setMobileOpen(false)}>
             Menú del día
           </a>
+          <a href="#estado-pedido" onClick={() => setMobileOpen(false)}>
+            Estado de mi pedido
+          </a>
           <a href="#nosotros" onClick={() => setMobileOpen(false)}>
             Información del restaurante
           </a>
+          {!isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                onOpenOrderStatus();
+              }}
+            >
+              Seguir pedido en vivo{activeOrderCount > 0 ? ` (${activeOrderCount})` : ''}
+            </button>
+          )}
           {telHref && (
             <a
               href={telHref}

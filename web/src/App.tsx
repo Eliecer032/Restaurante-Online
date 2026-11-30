@@ -4,10 +4,20 @@ import { AdminPanel, AdminPinModal } from './components/AdminPanel';
 import { BottomCheckoutBar } from './components/BottomCheckoutBar';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
+import {
+  ClientOrderStatusModal,
+  ClientOrderTrackingSection
+} from './components/ClientOrderTracking';
 import { DailyMenuSection } from './components/DailyMenuSection';
 import { HeroBanner } from './components/HeroBanner';
 import { MenuSection } from './components/MenuSection';
 import { TopNavbar } from './components/TopNavbar';
+import {
+  isActiveOrderStatus,
+  loadTrackedOrderIds,
+  saveTrackedOrderId
+} from './utils/orderLookup';
+import { ORDER_STATUS_META } from './types/models';
 import {
   defaultCategories,
   defaultDailyMenus,
@@ -50,6 +60,9 @@ export function App() {
 
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [trackingModalOpen, setTrackingModalOpen] = useState(false);
+  const [trackedOrderIds, setTrackedOrderIds] = useState<string[]>(() => loadTrackedOrderIds());
+  const [selectedTrackedOrderId, setSelectedTrackedOrderId] = useState<string | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -58,6 +71,11 @@ export function App() {
     seq: number;
     orders: Order[];
   } | null>(null);
+
+  const activeTrackedOrders = orders.filter(
+    (o) => trackedOrderIds.includes(o.id) && isActiveOrderStatus(o.status)
+  );
+  const latestActiveTrackedOrder = activeTrackedOrders[0] ?? null;
 
   const cart = useCart();
 
@@ -144,8 +162,10 @@ export function App() {
       <TopNavbar
         settings={settings}
         cartCount={cart.itemCount}
+        activeOrderCount={activeTrackedOrders.length}
         isAdmin={adminOpen}
         onOpenCart={() => setCartOpen(true)}
+        onOpenOrderStatus={() => setTrackingModalOpen(true)}
         onToggleAdmin={() => {
           if (adminOpen) {
             setAdminOpen(false);
@@ -174,6 +194,38 @@ export function App() {
         ) : (
           <>
             <HeroBanner settings={settings} />
+            {latestActiveTrackedOrder && (
+              <div className="container" style={{ marginTop: '18px' }}>
+                <div className="client-live-banner" role="status">
+                  <div className="client-live-banner-info">
+                    <span className="live-dot ok" aria-hidden="true" />
+                    <div>
+                      <strong>
+                        Pedido #{latestActiveTrackedOrder.code} ·{' '}
+                        {ORDER_STATUS_META[latestActiveTrackedOrder.status].label}
+                      </strong>
+                      <span>
+                        Actualizado en tiempo real
+                        {latestActiveTrackedOrder.deliveryType === 'mesa' &&
+                        latestActiveTrackedOrder.tableNumber
+                          ? ` · Mesa #${latestActiveTrackedOrder.tableNumber}`
+                          : ''}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-gold btn-sm"
+                    onClick={() => {
+                      setSelectedTrackedOrderId(latestActiveTrackedOrder.id);
+                      setTrackingModalOpen(true);
+                    }}
+                  >
+                    Ver estado
+                  </button>
+                </div>
+              </div>
+            )}
             <MenuSection
               products={products}
               categories={categories}
@@ -186,6 +238,14 @@ export function App() {
               }}
             />
             <DailyMenuSection dailyMenus={dailyMenus} settings={settings} />
+            <ClientOrderTrackingSection
+              orders={orders}
+              trackedOrderIds={trackedOrderIds}
+              selectedOrderId={selectedTrackedOrderId}
+              settings={settings}
+              onSelectOrder={setSelectedTrackedOrderId}
+              onRefreshOrders={handleRefreshOrders}
+            />
             <AboutSection settings={settings} />
           </>
         )}
@@ -228,14 +288,28 @@ export function App() {
             deliveryCost: settings.deliveryCost
           });
           setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
+          setTrackedOrderIds((prev) => saveTrackedOrderId(order.id, prev));
+          setSelectedTrackedOrderId(order.id);
           openWhatsApp(
             settings.whatsapp,
             buildOrderMessage(order, settings.currency)
           );
           cart.clearCart();
           setCheckoutOpen(false);
+          setTrackingModalOpen(true);
           notify(`Pedido #${order.code} creado exitosamente`);
         }}
+      />
+
+      <ClientOrderStatusModal
+        open={trackingModalOpen}
+        orders={orders}
+        trackedOrderIds={trackedOrderIds}
+        selectedOrderId={selectedTrackedOrderId}
+        settings={settings}
+        onClose={() => setTrackingModalOpen(false)}
+        onSelectOrder={setSelectedTrackedOrderId}
+        onRefreshOrders={handleRefreshOrders}
       />
 
       <AdminPinModal

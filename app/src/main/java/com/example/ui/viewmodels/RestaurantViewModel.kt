@@ -128,6 +128,11 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
     private val _toastEvent = MutableSharedFlow<String>()
     val toastEvent: SharedFlow<String> = _toastEvent.asSharedFlow()
 
+    // Persisted customer tracked order IDs for real-time status lookup
+    private val clientPrefs = application.getSharedPreferences("ro_client_prefs", android.content.Context.MODE_PRIVATE)
+    private val _trackedCustomerOrderIds = MutableStateFlow<List<String>>(loadTrackedOrderIds())
+    val trackedCustomerOrderIds: StateFlow<List<String>> = _trackedCustomerOrderIds.asStateFlow()
+
     // Incoming Firestore order alerts for Admin visual + audio notification banner
     private val _incomingOrderAlerts = MutableStateFlow<List<Order>>(emptyList())
     val incomingOrderAlerts: StateFlow<List<Order>> = _incomingOrderAlerts.asStateFlow()
@@ -135,6 +140,19 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
     // Track notified orders
     private val notifiedOrderIds = mutableSetOf<String>()
     private var initialSyncDone = false
+
+    private fun loadTrackedOrderIds(): List<String> {
+        val raw = clientPrefs.getString("tracked_order_ids", null).orEmpty()
+        return raw.split(",").map { it.trim() }.filter { it.isNotBlank() }
+    }
+
+    fun trackCustomerOrder(orderId: String) {
+        val clean = orderId.trim()
+        if (clean.isBlank()) return
+        val updated = (listOf(clean) + _trackedCustomerOrderIds.value.filter { it != clean }).take(12)
+        _trackedCustomerOrderIds.value = updated
+        clientPrefs.edit().putString("tracked_order_ids", updated.joinToString(",")).apply()
+    }
 
     init {
         viewModelScope.launch {
@@ -304,6 +322,7 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
                 items = items,
                 deliveryCost = deliveryCost
             )
+            trackCustomerOrder(order.id)
             _toastEvent.emit("Pedido #${order.code} creado exitosamente")
             onOrderCreated(order)
         }

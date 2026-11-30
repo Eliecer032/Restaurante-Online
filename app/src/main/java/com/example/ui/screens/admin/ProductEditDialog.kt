@@ -9,12 +9,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -27,12 +32,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -55,10 +63,12 @@ import com.example.ui.components.ImageUploadField
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.CreamBackground
 import com.example.ui.theme.CreamSurface
+import com.example.ui.theme.DangerRed
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.InkText
 import com.example.ui.theme.MutedText
+import com.example.ui.theme.OkGreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,6 +90,11 @@ fun ProductEditDialog(
     var image by remember { mutableStateOf(initialProduct?.image ?: "") }
     var active by remember { mutableStateOf(initialProduct?.active ?: true) }
     var featured by remember { mutableStateOf(initialProduct?.featured ?: false) }
+    var stockEnabled by remember { mutableStateOf(initialProduct?.stock != null) }
+    var stockQtyText by remember { mutableStateOf((initialProduct?.stock ?: 10).toString()) }
+    var lowStockThresholdText by remember {
+        mutableStateOf((initialProduct?.effectiveLowStockThreshold() ?: 5).toString())
+    }
 
     var categoryDropdownExpanded by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -281,6 +296,180 @@ fun ProductEditDialog(
                     )
                 }
 
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Stock & low-inventory alert configuration
+                val parsedStock = (stockQtyText.toIntOrNull() ?: 0).coerceAtLeast(0)
+                val parsedThreshold = (lowStockThresholdText.toIntOrNull() ?: 5).coerceAtLeast(1)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(CreamBackground)
+                        .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                        .padding(12.dp)
+                        .testTag("product_edit_stock_card"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Inventory2,
+                                contentDescription = null,
+                                tint = EmeraldPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Control de inventario y stock",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = InkText
+                                )
+                                Text(
+                                    text = "Activa alertas de bajo inventario en la carta",
+                                    fontSize = 11.sp,
+                                    color = MutedText
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = stockEnabled,
+                            onCheckedChange = { enabled ->
+                                stockEnabled = enabled
+                                if (enabled && stockQtyText.toIntOrNull() == null) {
+                                    stockQtyText = "10"
+                                }
+                                errorMessage = null
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = EmeraldPrimary),
+                            modifier = Modifier.testTag("product_edit_stock_toggle")
+                        )
+                    }
+
+                    if (stockEnabled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedIconButton(
+                                onClick = {
+                                    val next = (parsedStock - 1).coerceAtLeast(0)
+                                    stockQtyText = next.toString()
+                                    errorMessage = null
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("product_edit_stock_minus")
+                            ) {
+                                Icon(Icons.Default.Remove, contentDescription = "Reducir stock")
+                            }
+
+                            OutlinedTextField(
+                                value = stockQtyText,
+                                onValueChange = { raw ->
+                                    val filtered = raw.filter { it.isDigit() }
+                                    stockQtyText = filtered
+                                    errorMessage = null
+                                },
+                                label = { Text("Stock disp.", fontSize = 11.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                textStyle = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                ),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = GoldAccent,
+                                    unfocusedBorderColor = CardBorder,
+                                    focusedContainerColor = CreamSurface,
+                                    unfocusedContainerColor = CreamSurface
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("product_edit_stock_input")
+                            )
+
+                            OutlinedIconButton(
+                                onClick = {
+                                    val next = parsedStock + 1
+                                    stockQtyText = next.toString()
+                                    errorMessage = null
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("product_edit_stock_plus")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "Aumentar stock")
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = lowStockThresholdText,
+                            onValueChange = { raw ->
+                                lowStockThresholdText = raw.filter { it.isDigit() }
+                                errorMessage = null
+                            },
+                            label = { Text("Alerta stock bajo (≤ unidades)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = GoldAccent,
+                                unfocusedBorderColor = CardBorder,
+                                focusedContainerColor = CreamSurface,
+                                unfocusedContainerColor = CreamSurface
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("product_edit_low_stock_threshold_input")
+                        )
+
+                        val (badgeBg, badgeTextColor, badgeLabel) = when {
+                            parsedStock <= 0 -> Triple(
+                                Color(0xFFFDECEA),
+                                DangerRed,
+                                "Agotado (0 unidades disponibles)"
+                            )
+                            parsedStock <= parsedThreshold -> Triple(
+                                Color(0xFFFFF3CD),
+                                Color(0xFF7C4D03),
+                                "Alerta: Nivel bajo de inventario ($parsedStock un.)"
+                            )
+                            else -> Triple(
+                                Color(0xFFE4F5EC),
+                                OkGreen,
+                                "Stock saludable ($parsedStock un.)"
+                            )
+                        }
+                        androidx.compose.foundation.layout.Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(badgeBg)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .testTag("product_edit_stock_status_badge")
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                color = badgeTextColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
                 if (errorMessage != null) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -316,6 +505,17 @@ fun ProductEditDialog(
                                 errorMessage = "Selecciona una categoría"
                                 return@Button
                             }
+                            val normalizedStock = if (stockEnabled) {
+                                val s = stockQtyText.toIntOrNull()
+                                if (s == null || s < 0) {
+                                    errorMessage = "Ingresa una cantidad de stock válida"
+                                    return@Button
+                                }
+                                s
+                            } else {
+                                null
+                            }
+                            val normalizedThreshold = (lowStockThresholdText.toIntOrNull() ?: 5).coerceAtLeast(1)
 
                             val product = Product(
                                 id = initialProduct?.id ?: "",
@@ -329,7 +529,9 @@ fun ProductEditDialog(
                                     "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=70"
                                 },
                                 active = active,
-                                featured = featured
+                                featured = featured,
+                                stock = normalizedStock,
+                                lowStockThreshold = normalizedThreshold
                             )
                             onSave(product)
                             onDismiss()

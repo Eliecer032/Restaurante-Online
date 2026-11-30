@@ -60,7 +60,8 @@ import kotlinx.coroutines.launch
 enum class MainTab(val title: String) {
     HOME("Inicio"),
     MENU("Carta"),
-    DAILY_MENU("Menú del día"),
+    DAILY_MENU("Menú día"),
+    ORDER_STATUS("Mi pedido"),
     ADMIN("Admin")
 }
 
@@ -112,8 +113,15 @@ class MainActivity : ComponentActivity() {
                 val lastOrdersSyncedAt by viewModel.lastOrdersSyncedAt.collectAsStateWithLifecycle()
                 val secondsUntilOrdersRefresh by viewModel.secondsUntilOrdersRefresh.collectAsStateWithLifecycle()
                 val incomingOrderAlerts by viewModel.incomingOrderAlerts.collectAsStateWithLifecycle()
+                val trackedCustomerOrderIds by viewModel.trackedCustomerOrderIds.collectAsStateWithLifecycle()
 
                 var currentTab by remember { mutableStateOf(MainTab.HOME) }
+                var selectedCustomerOrderId by remember { mutableStateOf<String?>(null) }
+                val activeTrackedOrders = remember(orders, trackedCustomerOrderIds) {
+                    val trackedSet = trackedCustomerOrderIds.toSet()
+                    orders.filter { trackedSet.contains(it.id) && isActiveClientOrder(it.status) }
+                        .sortedByDescending { it.createdAt }
+                }
 
                 // Dialog states
                 var selectedDishForDetail by remember { mutableStateOf<Product?>(null) }
@@ -347,7 +355,7 @@ class MainActivity : ComponentActivity() {
                                         currentTab = MainTab.DAILY_MENU
                                     },
                                     icon = { Icon(Icons.Default.CalendarToday, contentDescription = "Menú del día") },
-                                    label = { Text(MainTab.DAILY_MENU.title, fontSize = 11.sp) },
+                                    label = { Text(MainTab.DAILY_MENU.title, fontSize = 10.sp, maxLines = 1) },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = EmeraldPrimary,
                                         selectedTextColor = EmeraldPrimary,
@@ -356,6 +364,36 @@ class MainActivity : ComponentActivity() {
                                         unselectedTextColor = MutedText
                                     ),
                                     modifier = Modifier.testTag("tab_daily_menu")
+                                )
+
+                                NavigationBarItem(
+                                    selected = currentTab == MainTab.ORDER_STATUS && !isAdmin,
+                                    onClick = {
+                                        if (isAdmin) viewModel.logoutAdmin()
+                                        currentTab = MainTab.ORDER_STATUS
+                                    },
+                                    icon = {
+                                        BadgedBox(
+                                            badge = {
+                                                if (activeTrackedOrders.isNotEmpty()) {
+                                                    Badge(containerColor = EmeraldPrimary, contentColor = GoldAccent) {
+                                                        Text("${activeTrackedOrders.size}")
+                                                    }
+                                                }
+                                            }
+                                        ) {
+                                            Icon(Icons.Default.ReceiptLong, contentDescription = "Estado de mi pedido")
+                                        }
+                                    },
+                                    label = { Text(MainTab.ORDER_STATUS.title, fontSize = 10.sp, maxLines = 1) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = EmeraldPrimary,
+                                        selectedTextColor = EmeraldPrimary,
+                                        indicatorColor = GoldAccent.copy(alpha = 0.35f),
+                                        unselectedIconColor = MutedText,
+                                        unselectedTextColor = MutedText
+                                    ),
+                                    modifier = Modifier.testTag("tab_order_status")
                                 )
 
                                 NavigationBarItem(
@@ -574,6 +612,11 @@ class MainActivity : ComponentActivity() {
                                         onOrderDailyMenu = { menu ->
                                             val msg = WhatsAppHelper.buildDailyMenuMessage(menu, settings.currency)
                                             WhatsAppHelper.openWhatsApp(this@MainActivity, settings.whatsapp, msg)
+                                        },
+                                        activeCustomerOrder = activeTrackedOrders.firstOrNull(),
+                                        onViewOrderStatus = { order ->
+                                            selectedCustomerOrderId = order.id
+                                            currentTab = MainTab.ORDER_STATUS
                                         }
                                     )
                                 }
@@ -600,6 +643,16 @@ class MainActivity : ComponentActivity() {
                                             val msg = WhatsAppHelper.buildDailyMenuMessage(menu, settings.currency)
                                             WhatsAppHelper.openWhatsApp(this@MainActivity, settings.whatsapp, msg)
                                         }
+                                    )
+                                }
+                                MainTab.ORDER_STATUS -> {
+                                    ClientOrderStatusScreen(
+                                        orders = orders,
+                                        trackedOrderIds = trackedCustomerOrderIds,
+                                        selectedOrderId = selectedCustomerOrderId,
+                                        settings = settings,
+                                        onSelectOrder = { selectedCustomerOrderId = it },
+                                        onRefresh = { viewModel.refreshOrdersNow(manual = true) }
                                     )
                                 }
                                 MainTab.ADMIN -> {
@@ -660,6 +713,8 @@ class MainActivity : ComponentActivity() {
                                 notes = notes,
                                 items = cart,
                                 onOrderCreated = { createdOrder ->
+                                    selectedCustomerOrderId = createdOrder.id
+                                    currentTab = MainTab.ORDER_STATUS
                                     val msg = WhatsAppHelper.buildOrderMessage(createdOrder, settings.currency)
                                     WhatsAppHelper.openWhatsApp(context, settings.whatsapp, msg)
                                     menuViewModel.clearCart()

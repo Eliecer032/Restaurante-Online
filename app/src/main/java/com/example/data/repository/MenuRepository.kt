@@ -88,6 +88,8 @@ class FirestoreMenuRepository(
         val image = getString("image") ?: ""
         val active = getBoolean("active") ?: true
         val featured = getBoolean("featured") ?: false
+        val stock = (get("stock") as? Number)?.toInt()?.coerceAtLeast(0)
+        val lowStockThreshold = ((get("lowStockThreshold") as? Number)?.toInt() ?: 5).coerceAtLeast(1)
 
         return Product(
             id = id,
@@ -98,7 +100,9 @@ class FirestoreMenuRepository(
             ingredients = ingredients,
             image = image,
             active = active,
-            featured = featured
+            featured = featured,
+            stock = stock,
+            lowStockThreshold = lowStockThreshold
         )
     }
 

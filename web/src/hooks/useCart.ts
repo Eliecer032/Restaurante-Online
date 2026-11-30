@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CartItem, Product } from '../types/models';
+import { normalizeStock } from '../utils/productStock';
 
 const CART_STORAGE_KEY = 'ro_web_cart';
 
@@ -22,26 +23,40 @@ export function useCart() {
   }, [items]);
 
   const addToCart = useCallback((product: Product, quantity = 1) => {
-    if (!product.active || quantity <= 0) return;
+    const stockLimit = normalizeStock(product.stock);
+    if (!product.active || quantity <= 0 || (stockLimit !== null && stockLimit <= 0)) {
+      return;
+    }
     setItems((prev) => {
       const idx = prev.findIndex((i) => i.product.id === product.id);
       if (idx >= 0) {
-        return prev.map((item, i) =>
-          i === idx ? { ...item, quantity: item.quantity + quantity } : item
-        );
+        return prev.map((item, i) => {
+          if (i !== idx) return item;
+          const nextQty = item.quantity + quantity;
+          return {
+            ...item,
+            product,
+            quantity: stockLimit !== null ? Math.min(stockLimit, nextQty) : nextQty
+          };
+        });
       }
-      return [...prev, { product, quantity }];
+      const initialQty = stockLimit !== null ? Math.min(stockLimit, quantity) : quantity;
+      return [...prev, { product, quantity: initialQty }];
     });
   }, []);
 
   const updateQuantity = useCallback((productId: string, delta: number) => {
     setItems((prev) =>
       prev
-        .map((item) =>
-          item.product.id === productId
-            ? { ...item, quantity: item.quantity + delta }
-            : item
-        )
+        .map((item) => {
+          if (item.product.id !== productId) return item;
+          const stockLimit = normalizeStock(item.product.stock);
+          const nextQty = item.quantity + delta;
+          return {
+            ...item,
+            quantity: stockLimit !== null ? Math.min(stockLimit, nextQty) : nextQty
+          };
+        })
         .filter((item) => item.quantity > 0)
     );
   }, []);

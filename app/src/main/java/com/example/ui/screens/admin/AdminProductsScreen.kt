@@ -288,19 +288,58 @@ fun AdminProductRow(
                     color = MutedText
                 )
 
-                Box(
-                    modifier = Modifier
-                        .padding(top = 3.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (product.active) Color(0xFFE4F5EC) else Color(0xFFF2F0EB))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                Row(
+                    modifier = Modifier.padding(top = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (product.active) "Disponible" else "No disponible",
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (product.active) OkGreen else MutedText
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (product.active) Color(0xFFE4F5EC) else Color(0xFFF2F0EB))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (product.active) "Disponible" else "No disponible",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (product.active) OkGreen else MutedText
+                        )
+                    }
+
+                    product.stock?.let { trackedStock ->
+                        val (stockBg, stockFg, stockText) = when {
+                            trackedStock <= 0 -> Triple(
+                                Color(0xFFFDECEA),
+                                DangerRed,
+                                "Sin stock (0)"
+                            )
+                            product.isLowStock() -> Triple(
+                                Color(0xFFFFF3CD),
+                                Color(0xFF7C4D03),
+                                "Stock bajo · $trackedStock un."
+                            )
+                            else -> Triple(
+                                Color(0xFFE4F5EC),
+                                OkGreen,
+                                "Stock: $trackedStock un."
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(stockBg)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .testTag("admin_product_stock_badge_${product.id}")
+                        ) {
+                            Text(
+                                text = stockText,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = stockFg
+                            )
+                        }
+                    }
                 }
             }
 

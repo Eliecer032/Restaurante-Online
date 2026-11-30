@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.RestaurantMenu
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -288,7 +289,39 @@ fun ProductCard(
                     }
                 }
 
-                if (!product.active) {
+                val isOut = product.isOutOfStock()
+                val isLow = product.isLowStock()
+                val stockCount = product.stock
+
+                if (isLow && stockCount != null) {
+                    Box(
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFFFFF3CD))
+                            .border(1.dp, Color(0xFFE0A82E), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .align(Alignment.TopEnd)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = Color(0xFF7C4D03),
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = if (stockCount == 1) "¡Última unidad!" else "¡Quedan $stockCount!",
+                                color = Color(0xFF7C4D03),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                if (isOut) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -306,6 +339,10 @@ fun ProductCard(
             }
 
             Column(modifier = Modifier.padding(12.dp)) {
+                val isOut = product.isOutOfStock()
+                val isLow = product.isLowStock()
+                val stockCount = product.stock
+
                 Text(
                     text = product.name,
                     style = MaterialTheme.typography.titleMedium.copy(
@@ -325,6 +362,39 @@ fun ProductCard(
                     overflow = TextOverflow.Ellipsis,
                     minLines = 2
                 )
+                if (isLow && stockCount != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFFFF8E6))
+                            .border(1.dp, Color(0xFFE0A82E).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .testTag("product_low_stock_alert_${product.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = "Alerta de bajo inventario",
+                            tint = Color(0xFF7C4D03),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (stockCount == 1) {
+                                "Bajo inventario · Última unidad"
+                            } else {
+                                "Bajo inventario · Quedan $stockCount un."
+                            },
+                            color = Color(0xFF7C4D03),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -342,7 +412,7 @@ fun ProductCard(
 
                     Button(
                         onClick = { onAddToCart(product) },
-                        enabled = product.active,
+                        enabled = !isOut,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = EmeraldPrimary,
                             contentColor = Color.White
@@ -353,13 +423,19 @@ fun ProductCard(
                             .height(36.dp)
                             .testTag("add_button_${product.id}")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Agregar",
-                            modifier = Modifier.size(16.dp)
+                        if (!isOut) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Agregar",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        Text(
+                            text = if (isOut) "Agotado" else "Agregar",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Agregar", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -466,7 +542,30 @@ fun MenuDishListCard(
                     }
                 }
 
-                if (!product.active) {
+                val isOut = product.isOutOfStock()
+                val isLow = product.isLowStock()
+                val stockCount = product.stock
+
+                if (isLow && stockCount != null) {
+                    Box(
+                        modifier = Modifier
+                            .padding(5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFFFFF3CD))
+                            .border(1.dp, Color(0xFFE0A82E), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .align(Alignment.BottomStart)
+                    ) {
+                        Text(
+                            text = if (stockCount == 1) "¡Última!" else "Quedan $stockCount",
+                            color = Color(0xFF7C4D03),
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (isOut) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -486,6 +585,10 @@ fun MenuDishListCard(
             Spacer(modifier = Modifier.width(12.dp))
 
             // Dish Info & Price
+            val isOut = product.isOutOfStock()
+            val isLow = product.isLowStock()
+            val stockCount = product.stock
+
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.SpaceBetween
@@ -524,6 +627,39 @@ fun MenuDishListCard(
                     overflow = TextOverflow.Ellipsis
                 )
 
+                if (isLow && stockCount != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFFFF8E6))
+                            .border(1.dp, Color(0xFFE0A82E).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                            .testTag("dish_low_stock_alert_${product.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = "Alerta de bajo inventario",
+                            tint = Color(0xFF7C4D03),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (stockCount == 1) {
+                                "Bajo inventario · Solo queda 1 unidad"
+                            } else {
+                                "Bajo inventario · Solo quedan $stockCount un."
+                            },
+                            color = Color(0xFF7C4D03),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
@@ -543,7 +679,7 @@ fun MenuDishListCard(
 
                     Button(
                         onClick = { onAddToCart(product) },
-                        enabled = product.active,
+                        enabled = !isOut,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = EmeraldPrimary,
                             contentColor = Color.White
@@ -558,13 +694,19 @@ fun MenuDishListCard(
                             .height(36.dp)
                             .testTag("home_add_button_${product.id}")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Agregar ${product.name}",
-                            modifier = Modifier.size(15.dp)
+                        if (!isOut) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Agregar ${product.name}",
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        Text(
+                            text = if (isOut) "Agotado" else "Agregar",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Agregar", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

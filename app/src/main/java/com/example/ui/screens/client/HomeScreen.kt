@@ -64,11 +64,13 @@ import coil.request.ImageRequest
 import com.example.data.models.Category
 import com.example.data.models.DailyMenu
 import com.example.data.models.FirestoreSyncState
+import com.example.data.models.Order
 import com.example.data.models.Product
 import com.example.data.models.RestaurantSettings
 import com.example.ui.components.CategoryFilterRow
 import com.example.ui.components.DailyMenuCard
 import com.example.ui.components.MenuDishListCard
+import com.example.ui.components.OrderStatusBadge
 import com.example.ui.components.ProductCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.CardBorder
@@ -97,7 +99,9 @@ fun HomeScreen(
     onClickProduct: (Product) -> Unit,
     onNavigateToMenu: () -> Unit,
     onOrderDailyMenu: (DailyMenu) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeCustomerOrder: Order? = null,
+    onViewOrderStatus: (Order) -> Unit = {}
 ) {
     val context = LocalContext.current
     val categoryMap = remember(categories) {
@@ -127,6 +131,64 @@ fun HomeScreen(
                 dishCount = products.size,
                 onRefresh = onRefresh
             )
+        }
+
+        // Active Customer Order Live Status Banner
+        if (activeCustomerOrder != null) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .border(1.5.dp, GoldAccent, RoundedCornerShape(16.dp))
+                        .clickable { onViewOrderStatus(activeCustomerOrder) }
+                        .testTag("home_active_order_banner"),
+                    colors = CardDefaults.cardColors(containerColor = EmeraldPrimary),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "TU PEDIDO #${activeCustomerOrder.code}",
+                                color = GoldAccent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                            OrderStatusBadge(status = activeCustomerOrder.status)
+                            Text(
+                                text = "Toca para ver el estado en tiempo real",
+                                color = Color(0xFFD6E2DC),
+                                fontSize = 11.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = { onViewOrderStatus(activeCustomerOrder) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GoldAccent,
+                                contentColor = Color(0xFF241B06)
+                            ),
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_view_order_status_button")
+                        ) {
+                            Text("Ver estado", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
         }
 
         // Featured Dishes Carousel

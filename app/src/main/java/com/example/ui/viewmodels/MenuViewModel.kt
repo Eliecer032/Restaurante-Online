@@ -160,15 +160,19 @@ class MenuViewModel(
     }
 
     fun addToCart(product: Product, quantity: Int = 1) {
-        if (!product.active || quantity <= 0) return
+        if (product.isOutOfStock() || quantity <= 0) return
+        val stockLimit = product.stock
         _cartState.update { current ->
             val updatedItems = current.items.toMutableList()
             val existingIndex = updatedItems.indexOfFirst { it.product.id == product.id }
             if (existingIndex >= 0) {
                 val existing = updatedItems[existingIndex]
-                updatedItems[existingIndex] = existing.copy(quantity = existing.quantity + quantity)
+                val nextQty = existing.quantity + quantity
+                val capped = if (stockLimit != null) nextQty.coerceAtMost(stockLimit) else nextQty
+                updatedItems[existingIndex] = existing.copy(product = product, quantity = capped)
             } else {
-                updatedItems.add(CartItem(product = product, quantity = quantity))
+                val initialQty = if (stockLimit != null) quantity.coerceAtMost(stockLimit) else quantity
+                updatedItems.add(CartItem(product = product, quantity = initialQty))
             }
             CartState(items = updatedItems)
         }
@@ -183,7 +187,9 @@ class MenuViewModel(
             val index = updatedItems.indexOfFirst { it.product.id == productId }
             if (index >= 0) {
                 val item = updatedItems[index]
-                val newQuantity = item.quantity + delta
+                val rawQuantity = item.quantity + delta
+                val stockLimit = item.product.stock
+                val newQuantity = if (stockLimit != null) rawQuantity.coerceAtMost(stockLimit) else rawQuantity
                 if (newQuantity <= 0) {
                     updatedItems.removeAt(index)
                 } else {
