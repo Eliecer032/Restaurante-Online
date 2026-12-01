@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.data.models.Category
 import com.example.data.models.DailyMenu
+import com.example.data.models.DaySchedule
 import com.example.data.models.Order
 import com.example.data.models.OrderItem
 import com.example.data.models.OrderStatus
@@ -186,6 +187,7 @@ data class SettingsEntity(
     val whatsapp: String,
     val address: String,
     val hours: String,
+    val weeklySchedule: List<DaySchedule> = DaySchedule.defaultWeek(),
     val email: String,
     val deliveryCost: Double,
     val currency: String,
@@ -207,6 +209,7 @@ data class SettingsEntity(
         whatsapp = whatsapp,
         address = address,
         hours = hours,
+        weeklySchedule = weeklySchedule,
         email = email,
         deliveryCost = deliveryCost,
         currency = currency,
@@ -230,6 +233,7 @@ data class SettingsEntity(
             whatsapp = s.whatsapp,
             address = s.address,
             hours = s.hours,
+            weeklySchedule = s.weeklySchedule,
             email = s.email,
             deliveryCost = s.deliveryCost,
             currency = s.currency,

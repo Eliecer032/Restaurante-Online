@@ -72,6 +72,7 @@ import {
   normalizeStock
 } from '../utils/productStock';
 import { formatMoney } from '../utils/whatsapp';
+import { AdminSchedulePanel } from './AdminSchedulePanel';
 import { ImageUploadField } from './ImageUploadField';
 import { OrderDetailModal } from './OrderDetailModal';
 import { OrderTicketModal } from './OrderTicketModal';
@@ -185,7 +186,15 @@ interface AdminPanelProps {
   onExit: () => void;
 }
 
-type AdminTab = 'dashboard' | 'orders' | 'tables' | 'products' | 'categories' | 'daily' | 'settings';
+type AdminTab =
+  | 'dashboard'
+  | 'orders'
+  | 'tables'
+  | 'products'
+  | 'categories'
+  | 'daily'
+  | 'schedule'
+  | 'settings';
 type OrdersSyncStatus = 'ok' | 'syncing' | 'paused' | 'error';
 
 const ORDERS_POLL_SECONDS = 60;
@@ -1061,6 +1070,7 @@ export function AdminPanel({
               ['products', `Carta (${products.length})`],
               ['categories', 'Categorías'],
               ['daily', 'Menú del día'],
+              ['schedule', 'Horarios'],
               ['settings', 'Restaurante']
             ] as [AdminTab, string][]
           ).map(([key, label]) => (
@@ -1956,6 +1966,10 @@ export function AdminPanel({
               </div>
             </form>
           </div>
+        )}
+
+        {tab === 'schedule' && (
+          <AdminSchedulePanel settings={settings} onNotify={onNotify} />
         )}
 
         {tab === 'settings' && (

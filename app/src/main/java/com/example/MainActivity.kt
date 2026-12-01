@@ -52,8 +52,10 @@ import com.example.ui.viewmodels.AdminSection
 import com.example.ui.viewmodels.MenuViewModel
 import com.example.ui.viewmodels.RestaurantViewModel
 import com.example.util.DataUriCoilMapper
+import com.example.util.RestaurantScheduleHelper
 import com.example.util.SoundHelper
 import com.example.util.WhatsAppHelper
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -163,6 +165,16 @@ class MainActivity : ComponentActivity() {
                 val totalCartItems = cartState.itemCount
                 val appBarContext = LocalContext.current
                 val hasCallPhone = WhatsAppHelper.cleanDialPhone(settings.phone).isNotBlank()
+                var currentTimeMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        delay(30_000L)
+                        currentTimeMillis = System.currentTimeMillis()
+                    }
+                }
+                val openStatus = remember(settings.weeklySchedule, currentTimeMillis) {
+                    RestaurantScheduleHelper.getOpenStatus(settings, currentTimeMillis)
+                }
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -181,18 +193,29 @@ class MainActivity : ComponentActivity() {
                                         logoUrl = settings.logo,
                                         restaurantName = settings.name
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            text = settings.name,
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontFamily = FontFamily.Serif
-                                            ),
-                                            color = InkText,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f, fill = false)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = settings.name,
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = FontFamily.Serif
+                                                ),
+                                                color = InkText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            ScheduleOpenStatusPill(
+                                                isOpen = openStatus.isOpen,
+                                                label = openStatus.badgeLabel,
+                                                modifier = Modifier.testTag("topbar_open_status_badge")
+                                            )
+                                        }
                                         Text(
                                             text = if (isAdmin) "PANEL DE CONTROL" else settings.tagline.uppercase(),
                                             fontSize = 9.sp,
@@ -580,6 +603,12 @@ class MainActivity : ComponentActivity() {
                                             onDeleteMenu = { menuId ->
                                                 viewModel.deleteDailyMenu(menuId)
                                             }
+                                        )
+                                    }
+                                    AdminSection.SCHEDULE -> {
+                                        AdminScheduleScreen(
+                                            settings = settings,
+                                            onSaveSettings = { viewModel.saveSettings(it) }
                                         )
                                     }
                                     AdminSection.SETTINGS -> {

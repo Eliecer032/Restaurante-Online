@@ -108,6 +108,28 @@ data class Order(
     }
 }
 
+data class DaySchedule(
+    val dayOfWeek: Int, // 0 = Domingo, 1 = Lunes, ..., 6 = Sábado
+    val enabled: Boolean = true,
+    val openTime: String = DEFAULT_OPEN_TIME,
+    val closeTime: String = DEFAULT_CLOSE_TIME
+) {
+    companion object {
+        const val DEFAULT_OPEN_TIME = "12:00"
+        const val DEFAULT_CLOSE_TIME = "22:00"
+        val ORDERED_WEEKDAYS = listOf(1, 2, 3, 4, 5, 6, 0)
+
+        fun defaultWeek(): List<DaySchedule> = ORDERED_WEEKDAYS.map { day ->
+            DaySchedule(
+                dayOfWeek = day,
+                enabled = true,
+                openTime = DEFAULT_OPEN_TIME,
+                closeTime = DEFAULT_CLOSE_TIME
+            )
+        }
+    }
+}
+
 data class RestaurantSettings(
     val name: String = "Restaurante Online",
     val tagline: String = "Cocina de autor con alma casera",
@@ -119,6 +141,7 @@ data class RestaurantSettings(
     val whatsapp: String = "+573005199637",
     val address: String = "Calle 10 #25-30, Barrio Centro, Bogotá",
     val hours: String = "Domingo a domingo: 12:00 - 22:00",
+    val weeklySchedule: List<DaySchedule> = DaySchedule.defaultWeek(),
     val email: String = "hola@restauranteonline.com",
     val deliveryCost: Double = 6000.0,
     val currency: String = "$",

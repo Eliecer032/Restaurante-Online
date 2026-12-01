@@ -1,6 +1,7 @@
 import { ClipboardList, Menu, Phone, ShieldCheck, ShoppingCart, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { RestaurantSettings } from '../types/models';
+import { getRestaurantOpenStatus } from '../utils/restaurantSchedule';
 import { buildTelHref } from '../utils/whatsapp';
 
 interface TopNavbarProps {
@@ -23,24 +24,48 @@ export function TopNavbar({
   onToggleAdmin
 }: TopNavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const telHref = buildTelHref(settings.phone);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const openStatus = getRestaurantOpenStatus(settings, new Date(nowMs));
 
   return (
     <header className="topbar">
       <div className="topbar-inner">
-        <a href="#inicio" className="brand">
-          <div className="logo-badge">
-            {settings.logo ? (
-              <img src={settings.logo} alt={settings.name} />
-            ) : (
-              <span>{settings.name.slice(0, 1).toUpperCase() || 'R'}</span>
-            )}
-          </div>
-          <div className="brand-meta">
-            <strong>{settings.name}</strong>
-            <small>{isAdmin ? 'Panel administrativo' : settings.tagline}</small>
-          </div>
-        </a>
+        <div className="brand-group">
+          <a href="#inicio" className="brand">
+            <div className="logo-badge">
+              {settings.logo ? (
+                <img src={settings.logo} alt={settings.name} />
+              ) : (
+                <span>{settings.name.slice(0, 1).toUpperCase() || 'R'}</span>
+              )}
+            </div>
+            <div className="brand-meta">
+              <div className="brand-title-row">
+                <strong>{settings.name}</strong>
+                <span
+                  className={`open-status-badge ${openStatus.isOpen ? 'is-open' : 'is-closed'}`}
+                  data-testid="restaurant-open-status-badge"
+                  role="status"
+                  aria-label={`Estado del restaurante: ${openStatus.badgeLabel}. ${openStatus.detailText}`}
+                  title={openStatus.detailText}
+                >
+                  <span className="open-status-dot" aria-hidden="true" />
+                  <span>{openStatus.badgeLabel}</span>
+                </span>
+              </div>
+              <small>{isAdmin ? 'Panel administrativo' : settings.tagline}</small>
+            </div>
+          </a>
+        </div>
 
         <nav className="nav-links" aria-label="Navegación principal">
           <a href="#inicio">Inicio</a>

@@ -1,5 +1,6 @@
 import { Clock, CreditCard, MapPin, Phone, Truck } from 'lucide-react';
 import type { RestaurantSettings } from '../types/models';
+import { formatWeeklyScheduleSummary } from '../utils/restaurantSchedule';
 import { buildTelHref, formatMoney } from '../utils/whatsapp';
 
 interface AboutSectionProps {
@@ -8,12 +9,16 @@ interface AboutSectionProps {
 
 export function AboutSection({ settings }: AboutSectionProps) {
   const telHref = buildTelHref(settings.phone);
+  const hoursText =
+    settings.weeklySchedule && settings.weeklySchedule.length > 0
+      ? formatWeeklyScheduleSummary(settings.weeklySchedule)
+      : settings.hours;
 
   const cards = [
     {
       icon: <Clock size={18} />,
       title: 'Horarios de atención',
-      text: settings.hours,
+      text: hoursText,
       action: null
     },
     {

@@ -13,6 +13,7 @@ import { useMemo, useState } from 'react';
 import type { Category, FirestoreSyncState, Product } from '../types/models';
 import { getProductStockStatus, normalizeStock } from '../utils/productStock';
 import { formatMoney } from '../utils/whatsapp';
+import { DishCarousel } from './DishCarousel';
 
 interface MenuSectionProps {
   products: Product[];
@@ -89,6 +90,17 @@ export function MenuSection({
             <span>Actualizar</span>
           </button>
         </div>
+
+        <DishCarousel
+          products={products}
+          categories={categories}
+          currency={currency}
+          onAddToCart={onAddToCart}
+          onSelectDish={(product) => {
+            setDetailDish(product);
+            setDetailQty(1);
+          }}
+        />
 
         <div className="section-header" style={{ marginTop: '24px' }}>
           <span className="eyebrow">Carta en línea</span>

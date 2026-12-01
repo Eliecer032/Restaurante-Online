@@ -5,23 +5,32 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,8 +38,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.models.Category
 import com.example.data.models.Product
 import com.example.ui.components.CategoryFilterRow
+import com.example.ui.components.DishShowcaseCarousel
 import com.example.ui.components.ProductCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.CardBorder
@@ -65,6 +80,9 @@ fun MenuScreen(
     uiState: MenuUiState = MenuUiState.Success(products),
     onRetry: () -> Unit = {}
 ) {
+    var carouselMode by remember { mutableStateOf(true) }
+    val categoryMap = remember(categories) { categories.associate { it.id to it.name } }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -126,7 +144,53 @@ fun MenuScreen(
             onSelect = onCategorySelected
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // View Mode Switcher: Carrusel vs Cuadrícula
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = carouselMode,
+                onClick = { carouselMode = true },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.ViewCarousel,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = { Text("Carrusel", fontWeight = FontWeight.SemiBold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = EmeraldPrimary,
+                    selectedLabelColor = Color.White,
+                    selectedLeadingIconColor = GoldAccent
+                ),
+                modifier = Modifier.testTag("menu_mode_carousel")
+            )
+            FilterChip(
+                selected = !carouselMode,
+                onClick = { carouselMode = false },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.GridView,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = { Text("Cuadrícula", fontWeight = FontWeight.SemiBold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = EmeraldPrimary,
+                    selectedLabelColor = Color.White,
+                    selectedLeadingIconColor = GoldAccent
+                ),
+                modifier = Modifier.testTag("menu_mode_grid")
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         when {
             uiState is MenuUiState.Loading && products.isEmpty() -> {
@@ -188,8 +252,8 @@ fun MenuScreen(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = null
                             )
-                            Spacer(modifier = Modifier.height(0.dp))
-                            Text("Reintentar", modifier = Modifier.padding(start = 6.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Reintentar")
                         }
                     }
                 }
@@ -229,6 +293,25 @@ fun MenuScreen(
                             }
                         }
                     }
+                }
+            }
+            carouselMode -> {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    DishShowcaseCarousel(
+                        dishes = products,
+                        categoryMap = categoryMap,
+                        currency = currency,
+                        onAddToCart = onAddToCart,
+                        onClickDetail = onClickProduct,
+                        title = "${products.size} platos disponibles",
+                        eyebrow = "CARRUSEL DE LA CARTA"
+                    )
+                    Spacer(modifier = Modifier.height(90.dp))
                 }
             }
             else -> {

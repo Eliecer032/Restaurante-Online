@@ -86,6 +86,13 @@ export interface Order {
   statusHistory?: OrderStatusChange[];
 }
 
+export interface DaySchedule {
+  dayOfWeek: number; // 0 = Domingo, 1 = Lunes, ..., 6 = Sábado
+  enabled: boolean;
+  openTime: string; // HH:mm
+  closeTime: string; // HH:mm
+}
+
 export interface RestaurantSettings {
   name: string;
   tagline: string;
@@ -97,6 +104,7 @@ export interface RestaurantSettings {
   whatsapp: string;
   address: string;
   hours: string;
+  weeklySchedule?: DaySchedule[];
   email: string;
   deliveryCost: number;
   currency: string;

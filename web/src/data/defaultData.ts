@@ -5,6 +5,7 @@ import type {
   Product,
   RestaurantSettings
 } from '../types/models';
+import { createDefaultWeeklySchedule } from '../utils/restaurantSchedule';
 
 export const defaultSettings: RestaurantSettings = {
   name: 'Restaurante Online',
@@ -20,6 +21,7 @@ export const defaultSettings: RestaurantSettings = {
   whatsapp: '+573005199637',
   address: 'Calle 10 #25-30, Barrio Centro, Bogotá',
   hours: 'Domingo a domingo: 12:00 - 22:00',
+  weeklySchedule: createDefaultWeeklySchedule(),
   email: 'hola@restauranteonline.com',
   deliveryCost: 6000,
   currency: '$',

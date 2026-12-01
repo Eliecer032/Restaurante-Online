@@ -29,6 +29,7 @@ import {
   normalizeLowStockThreshold,
   normalizeStock
 } from '../utils/productStock';
+import { normalizeWeeklySchedule } from '../utils/restaurantSchedule';
 import { getFirestoreDb } from './firebase';
 
 const STORAGE_KEYS = {
@@ -70,7 +71,8 @@ function normalizeSettings(raw: RestaurantSettings): RestaurantSettings {
     ...defaultSettings,
     ...raw,
     whatsapp,
-    tableCount
+    tableCount,
+    weeklySchedule: normalizeWeeklySchedule(raw.weeklySchedule)
   };
 }
 
@@ -315,7 +317,8 @@ export function subscribeSettings(onData: (settings: RestaurantSettings) => void
       tableCount: Number(data.tableCount ?? defaultSettings.tableCount),
       payments: Array.isArray(data.payments)
         ? data.payments.map(String)
-        : defaultSettings.payments
+        : defaultSettings.payments,
+      weeklySchedule: normalizeWeeklySchedule(data.weeklySchedule)
     });
     saveLocalData(STORAGE_KEYS.settings, settings);
     onData(settings);
@@ -438,10 +441,11 @@ export async function deleteDailyMenu(menuId: string): Promise<void> {
 }
 
 export async function saveSettings(settings: RestaurantSettings): Promise<void> {
-  saveLocalData(STORAGE_KEYS.settings, settings);
+  const normalized = normalizeSettings(settings);
+  saveLocalData(STORAGE_KEYS.settings, normalized);
   const db = getFirestoreDb();
   if (db) {
-    await setDoc(doc(db, 'settings', 'general'), settings);
+    await setDoc(doc(db, 'settings', 'general'), normalized);
   }
 }
 

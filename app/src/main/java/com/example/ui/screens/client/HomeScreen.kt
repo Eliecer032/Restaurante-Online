@@ -69,6 +69,7 @@ import com.example.data.models.Product
 import com.example.data.models.RestaurantSettings
 import com.example.ui.components.CategoryFilterRow
 import com.example.ui.components.DailyMenuCard
+import com.example.ui.components.DishShowcaseCarousel
 import com.example.ui.components.MenuDishListCard
 import com.example.ui.components.OrderStatusBadge
 import com.example.ui.components.ProductCard
@@ -82,6 +83,8 @@ import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.InkText
 import com.example.ui.theme.MutedText
 import com.example.ui.theme.OkGreen
+import com.example.util.DishCarouselHelper
+import com.example.util.RestaurantScheduleHelper
 import com.example.util.WhatsAppHelper
 
 @Composable
@@ -106,6 +109,9 @@ fun HomeScreen(
     val context = LocalContext.current
     val categoryMap = remember(categories) {
         categories.associate { it.id to it.name }
+    }
+    val carouselDishes = remember(products, featuredProducts) {
+        DishCarouselHelper.prioritizeCarouselDishes(products, featuredProducts)
     }
 
     LazyColumn(
@@ -191,33 +197,23 @@ fun HomeScreen(
             }
         }
 
-        // Featured Dishes Carousel
-        if (featuredProducts.isNotEmpty()) {
+        // Animated 3D Dish Showcase Carousel
+        if (carouselDishes.isNotEmpty()) {
             item {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    SectionHeader(
-                        eyebrow = "Nuestras Especialidades",
-                        title = "Platos destacados",
-                        subtitle = "Favoritos de la casa preparados al momento con ingredientes frescos."
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    DishShowcaseCarousel(
+                        dishes = carouselDishes,
+                        categoryMap = categoryMap,
+                        currency = settings.currency,
+                        onAddToCart = onAddToCart,
+                        onClickDetail = onClickProduct,
+                        title = if (featuredProducts.isNotEmpty()) {
+                            "Platos destacados"
+                        } else {
+                            "Platos en movimiento"
+                        },
+                        eyebrow = "CARRUSEL INTERACTIVO"
                     )
-                }
-            }
-
-            item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    items(featuredProducts, key = { "featured_${it.id}" }) { product ->
-                        Box(modifier = Modifier.width(220.dp)) {
-                            ProductCard(
-                                product = product,
-                                currency = settings.currency,
-                                onAddToCart = onAddToCart,
-                                onClickDetail = onClickProduct
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -403,10 +399,16 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                val scheduleDescription = if (settings.weeklySchedule.isNotEmpty()) {
+                    RestaurantScheduleHelper.formatWeeklyScheduleSummary(settings.weeklySchedule)
+                } else {
+                    settings.hours
+                }
+
                 InfoDetailCard(
                     icon = Icons.Default.AccessTime,
                     title = "Horarios de atención",
-                    description = settings.hours
+                    description = scheduleDescription
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))

@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import androidx.room.TypeConverter
+import com.example.data.models.DaySchedule
 import com.example.data.models.OrderItem
 import com.example.data.models.OrderStatus
 import com.example.data.models.OrderStatusChange
@@ -75,6 +76,42 @@ class RestaurantTypeConverters {
             }
         } catch (_: Exception) {}
         return list
+    }
+
+    @TypeConverter
+    fun fromDayScheduleList(schedule: List<DaySchedule>?): String {
+        val source = if (schedule.isNullOrEmpty()) DaySchedule.defaultWeek() else schedule
+        val array = JSONArray()
+        for (day in source) {
+            val obj = JSONObject()
+            obj.put("dayOfWeek", day.dayOfWeek)
+            obj.put("enabled", day.enabled)
+            obj.put("openTime", day.openTime)
+            obj.put("closeTime", day.closeTime)
+            array.put(obj)
+        }
+        return array.toString()
+    }
+
+    @TypeConverter
+    fun toDayScheduleList(jsonStr: String?): List<DaySchedule> {
+        if (jsonStr.isNullOrBlank()) return DaySchedule.defaultWeek()
+        val list = mutableListOf<DaySchedule>()
+        try {
+            val array = JSONArray(jsonStr)
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                list.add(
+                    DaySchedule(
+                        dayOfWeek = obj.optInt("dayOfWeek", i),
+                        enabled = obj.optBoolean("enabled", true),
+                        openTime = obj.optString("openTime", DaySchedule.DEFAULT_OPEN_TIME),
+                        closeTime = obj.optString("closeTime", DaySchedule.DEFAULT_CLOSE_TIME)
+                    )
+                )
+            }
+        } catch (_: Exception) {}
+        return if (list.isEmpty()) DaySchedule.defaultWeek() else list
     }
 
     @TypeConverter

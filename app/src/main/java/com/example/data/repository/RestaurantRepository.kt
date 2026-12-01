@@ -12,6 +12,7 @@ import com.example.data.local.SettingsEntity
 import com.example.data.models.CartItem
 import com.example.data.models.Category
 import com.example.data.models.DailyMenu
+import com.example.data.models.DaySchedule
 import com.example.data.models.DefaultData
 import com.example.data.models.FirestoreSyncState
 import com.example.data.models.Order
@@ -20,6 +21,7 @@ import com.example.data.models.OrderStatus
 import com.example.data.models.OrderStatusChange
 import com.example.data.models.Product
 import com.example.data.models.RestaurantSettings
+import com.example.util.RestaurantScheduleHelper
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -302,6 +304,26 @@ class RestaurantRepository(
         val paymentsList = (data["payments"] as? List<*>)?.mapNotNull { it?.toString() }
             ?: listOf("Efectivo", "Nequi", "Tarjeta débito/crédito")
         val rawTableCount = (data["tableCount"] as? Number)?.toInt() ?: 10
+        val scheduleRaw = data["weeklySchedule"] as? List<*>
+        val parsedSchedule = scheduleRaw?.mapNotNull { entry ->
+            if (entry is Map<*, *>) {
+                val day = (entry["dayOfWeek"] as? Number)?.toInt() ?: return@mapNotNull null
+                if (day !in 0..6) return@mapNotNull null
+                DaySchedule(
+                    dayOfWeek = day,
+                    enabled = (entry["enabled"] as? Boolean) ?: true,
+                    openTime = RestaurantScheduleHelper.normalizeTimeString(
+                        entry["openTime"]?.toString(),
+                        DaySchedule.DEFAULT_OPEN_TIME
+                    ),
+                    closeTime = RestaurantScheduleHelper.normalizeTimeString(
+                        entry["closeTime"]?.toString(),
+                        DaySchedule.DEFAULT_CLOSE_TIME
+                    )
+                )
+            } else null
+        }
+        val normalizedSchedule = RestaurantScheduleHelper.normalizeWeeklySchedule(parsedSchedule)
         return RestaurantSettings(
             name = data["name"] as? String ?: "Restaurante Online",
             tagline = data["tagline"] as? String ?: "Cocina de autor con alma casera",
@@ -315,6 +337,7 @@ class RestaurantRepository(
                 ?: "+573005199637",
             address = data["address"] as? String ?: "",
             hours = data["hours"] as? String ?: "",
+            weeklySchedule = normalizedSchedule,
             email = data["email"] as? String ?: "",
             deliveryCost = (data["deliveryCost"] as? Number)?.toDouble() ?: 6000.0,
             currency = data["currency"] as? String ?: "$",
@@ -730,6 +753,15 @@ class RestaurantRepository(
     private suspend fun pushSettingsToFirestore(settings: RestaurantSettings) {
         val fs = firestore ?: return
         try {
+            val normalizedSchedule = RestaurantScheduleHelper.normalizeWeeklySchedule(settings.weeklySchedule)
+            val schedulePayload = normalizedSchedule.map { day ->
+                mapOf(
+                    "dayOfWeek" to day.dayOfWeek,
+                    "enabled" to day.enabled,
+                    "openTime" to day.openTime,
+                    "closeTime" to day.closeTime
+                )
+            }
             val map = mapOf(
                 "name" to settings.name,
                 "tagline" to settings.tagline,
@@ -741,6 +773,7 @@ class RestaurantRepository(
                 "whatsapp" to settings.whatsapp,
                 "address" to settings.address,
                 "hours" to settings.hours,
+                "weeklySchedule" to schedulePayload,
                 "email" to settings.email,
                 "deliveryCost" to settings.deliveryCost,
                 "currency" to settings.currency,
