@@ -92,7 +92,7 @@ fun DishDetailDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 11f)
-                        .background(Color(0xFFEBE6DC))
+                        .background(Color(0xFFFFF2E6))
                 ) {
                     if (product.image.isNotBlank()) {
                         AsyncImage(
@@ -129,13 +129,13 @@ fun DishDetailDialog(
                             modifier = Modifier
                                 .padding(12.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(GoldAccent)
+                                .background(EmeraldPrimary)
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                                 .align(Alignment.TopStart)
                         ) {
                             Text(
                                 text = "⭐ ESPECIALIDAD DE LA CASA",
-                                color = Color(0xFF241B06),
+                                color = Color.White,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
                             )

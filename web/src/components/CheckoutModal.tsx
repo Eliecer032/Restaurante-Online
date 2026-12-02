@@ -302,18 +302,18 @@ export function CheckoutModal({
 
           <div
             style={{
-              background: '#fbf8f3',
+              background: '#fff7ef',
               borderRadius: '12px',
               padding: '12px',
               fontSize: '0.86rem'
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#6f7a74' }}>Subtotal</span>
+              <span style={{ color: '#6d5c50' }}>Subtotal</span>
               <span>{formatMoney(subtotal, settings.currency)}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
-              <span style={{ color: '#6f7a74' }}>Domicilio</span>
+              <span style={{ color: '#6d5c50' }}>Domicilio</span>
               <span>{formatMoney(effectiveDelivery, settings.currency)}</span>
             </div>
             <div
@@ -322,13 +322,13 @@ export function CheckoutModal({
                 justifyContent: 'space-between',
                 marginTop: '8px',
                 paddingTop: '8px',
-                borderTop: '1px solid #e8e3da',
+                borderTop: '1px solid #f2dfd0',
                 fontWeight: 700,
                 fontSize: '1rem'
               }}
             >
               <span>Total estimado</span>
-              <span className="font-serif" style={{ color: '#12362a' }}>
+              <span className="font-serif" style={{ color: '#ea580c' }}>
                 {formatMoney(total, settings.currency)}
               </span>
             </div>

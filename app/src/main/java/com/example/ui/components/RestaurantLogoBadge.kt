@@ -25,8 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.EmeraldPrimary
-import com.example.ui.theme.GoldAccent
 import com.example.util.ImageUploadHelper
 
 @Composable
@@ -54,7 +54,7 @@ fun RestaurantLogoBadge(
     Surface(
         shape = CircleShape,
         color = EmeraldPrimary,
-        border = BorderStroke(1.5.dp, GoldAccent),
+        border = BorderStroke(1.5.dp, Color.White),
         modifier = modifier.size(size)
     ) {
         Box(
@@ -83,7 +83,7 @@ fun RestaurantLogoBadge(
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
                     fontSize = (size.value * 0.52f).sp,
-                    color = GoldAccent,
+                    color = Color.White,
                     modifier = Modifier.testTag("restaurant_logo_text_badge")
                 )
             }

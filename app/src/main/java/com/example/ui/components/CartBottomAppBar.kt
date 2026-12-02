@@ -40,7 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.EmeraldPrimary
-import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.EmeraldSecondary
 import com.example.util.WhatsAppHelper
 
 @Composable
@@ -56,12 +56,12 @@ fun CartBottomAppBar(
     val hasItems = itemCount > 0
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Subtle gold divider separating the cart bar from content above
+        // Subtle white divider separating the cart bar from content above
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.5.dp)
-                .background(GoldAccent.copy(alpha = 0.55f))
+                .background(Color.White.copy(alpha = 0.25f))
         )
 
         BottomAppBar(
@@ -94,8 +94,8 @@ fun CartBottomAppBar(
                         badge = {
                             if (hasItems) {
                                 Badge(
-                                    containerColor = GoldAccent,
-                                    contentColor = Color(0xFF241B06)
+                                    containerColor = Color.White,
+                                    contentColor = EmeraldSecondary
                                 ) {
                                     Text(
                                         text = "$itemCount",
@@ -109,7 +109,7 @@ fun CartBottomAppBar(
                         Icon(
                             imageVector = Icons.Default.ShoppingBag,
                             contentDescription = "Ver carrito",
-                            tint = if (hasItems) GoldAccent else Color(0xFFA5B8B0),
+                            tint = if (hasItems) Color.White else Color(0xFFFFEDD5),
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -124,7 +124,7 @@ fun CartBottomAppBar(
                                 "Tu carrito está vacío"
                             },
                             fontSize = 11.sp,
-                            color = Color(0xFFC4D5CC),
+                            color = Color(0xFFFFEDD5),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -135,7 +135,7 @@ fun CartBottomAppBar(
                                 fontFamily = FontFamily.Serif,
                                 fontSize = 18.sp
                             ),
-                            color = if (hasItems) GoldAccent else Color.White.copy(alpha = 0.75f),
+                            color = if (hasItems) Color.White else Color.White.copy(alpha = 0.8f),
                             maxLines = 1,
                             modifier = Modifier.testTag("bottom_bar_total_amount")
                         )
@@ -148,8 +148,8 @@ fun CartBottomAppBar(
                     onClick = onCheckout,
                     enabled = hasItems,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = GoldAccent,
-                        contentColor = Color(0xFF241B06),
+                        containerColor = Color.White,
+                        contentColor = EmeraldSecondary,
                         disabledContainerColor = Color(0x26FFFFFF),
                         disabledContentColor = Color(0x99FFFFFF)
                     ),

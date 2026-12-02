@@ -152,7 +152,7 @@ object OrderTicketPrinter {
                         font-family: Georgia, serif;
                         font-size: 19px;
                         font-weight: bold;
-                        color: #12362a;
+                        color: #ea580c;
                         margin: 0 0 4px 0;
                     }
                     .meta { margin: 0; font-size: 11px; color: #4f5954; }
@@ -162,7 +162,7 @@ object OrderTicketPrinter {
                     .notes {
                         margin-top: 6px;
                         padding: 6px;
-                        background: #f5f1e6;
+                        background: #fff7ef;
                         border-radius: 4px;
                         font-size: 11px;
                     }
@@ -188,7 +188,7 @@ object OrderTicketPrinter {
                         border-top: 1px solid #8a8375;
                         font-size: 16px;
                         font-weight: bold;
-                        color: #12362a;
+                        color: #ea580c;
                     }
                     .footer { text-align: center; font-weight: bold; font-size: 12px; margin-top: 6px; }
                 </style>

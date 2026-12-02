@@ -51,7 +51,7 @@ export function OrderTicketModal({
       >
         <div className="modal-header no-print">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Printer size={18} color="#12362a" />
+            <Printer size={18} color="#ea580c" />
             <h3>Ticket de pedido</h3>
           </div>
           <button type="button" onClick={onClose} aria-label="Cerrar">

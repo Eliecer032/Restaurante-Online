@@ -276,8 +276,8 @@ class MainActivity : ComponentActivity() {
                                         badge = {
                                             if (totalCartItems > 0) {
                                                 Badge(
-                                                    containerColor = GoldAccent,
-                                                    contentColor = Color(0xFF241B06)
+                                                    containerColor = EmeraldPrimary,
+                                                    contentColor = Color.White
                                                 ) {
                                                     Text(
                                                         text = "$totalCartItems",
@@ -335,7 +335,7 @@ class MainActivity : ComponentActivity() {
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = EmeraldPrimary,
                                         selectedTextColor = EmeraldPrimary,
-                                        indicatorColor = GoldAccent.copy(alpha = 0.35f),
+                                        indicatorColor = GoldAccent.copy(alpha = 0.22f),
                                         unselectedIconColor = MutedText,
                                         unselectedTextColor = MutedText
                                     ),
@@ -353,7 +353,7 @@ class MainActivity : ComponentActivity() {
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = EmeraldPrimary,
                                         selectedTextColor = EmeraldPrimary,
-                                        indicatorColor = GoldAccent.copy(alpha = 0.35f),
+                                        indicatorColor = GoldAccent.copy(alpha = 0.22f),
                                         unselectedIconColor = MutedText,
                                         unselectedTextColor = MutedText
                                     ),
@@ -371,7 +371,7 @@ class MainActivity : ComponentActivity() {
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = EmeraldPrimary,
                                         selectedTextColor = EmeraldPrimary,
-                                        indicatorColor = GoldAccent.copy(alpha = 0.35f),
+                                        indicatorColor = GoldAccent.copy(alpha = 0.22f),
                                         unselectedIconColor = MutedText,
                                         unselectedTextColor = MutedText
                                     ),
@@ -388,7 +388,7 @@ class MainActivity : ComponentActivity() {
                                         BadgedBox(
                                             badge = {
                                                 if (activeTrackedOrders.isNotEmpty()) {
-                                                    Badge(containerColor = EmeraldPrimary, contentColor = GoldAccent) {
+                                                    Badge(containerColor = EmeraldPrimary, contentColor = Color.White) {
                                                         Text("${activeTrackedOrders.size}")
                                                     }
                                                 }
@@ -401,7 +401,7 @@ class MainActivity : ComponentActivity() {
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = EmeraldPrimary,
                                         selectedTextColor = EmeraldPrimary,
-                                        indicatorColor = GoldAccent.copy(alpha = 0.35f),
+                                        indicatorColor = GoldAccent.copy(alpha = 0.22f),
                                         unselectedIconColor = MutedText,
                                         unselectedTextColor = MutedText
                                     ),
@@ -435,7 +435,7 @@ class MainActivity : ComponentActivity() {
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = EmeraldPrimary,
                                         selectedTextColor = EmeraldPrimary,
-                                        indicatorColor = GoldAccent.copy(alpha = 0.35f),
+                                        indicatorColor = GoldAccent.copy(alpha = 0.22f),
                                         unselectedIconColor = MutedText,
                                         unselectedTextColor = MutedText
                                     ),
@@ -866,7 +866,7 @@ fun AdminIncomingOrderBanner(
     Card(
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.5.dp, GoldAccent),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E8)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF7EF)),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -896,7 +896,7 @@ fun AdminIncomingOrderBanner(
                         Icon(
                             imageVector = Icons.Default.NotificationsActive,
                             contentDescription = "Nuevo pedido recibido",
-                            tint = GoldAccent,
+                            tint = Color.White,
                             modifier = Modifier.size(18.dp)
                         )
                     }

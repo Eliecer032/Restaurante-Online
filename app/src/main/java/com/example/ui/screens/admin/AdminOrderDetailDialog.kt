@@ -316,8 +316,8 @@ fun AdminOrderDetailDialog(
                         .testTag("admin_print_ticket_button"),
                     shape = RoundedCornerShape(999.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = GoldAccent,
-                        contentColor = Color(0xFF241B06)
+                        containerColor = EmeraldPrimary,
+                        contentColor = Color.White
                     )
                 ) {
                     Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))

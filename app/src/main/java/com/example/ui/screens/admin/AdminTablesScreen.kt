@@ -83,19 +83,19 @@ private data class HeatCellPalette(
 private fun paletteForHeatLevel(level: TableHeatLevel): HeatCellPalette {
     return when (level) {
         TableHeatLevel.IDLE -> HeatCellPalette(
-            container = Color(0xFFFAF7F0),
-            border = Color(0xFFE6DFD1),
+            container = Color(0xFFFFFFFF),
+            border = Color(0xFFF2DFD0),
             text = InkText,
             secondaryText = MutedText,
-            pillBg = Color(0xFFEAE5D9),
+            pillBg = Color(0xFFFFF2E6),
             pillText = EmeraldPrimary
         )
         TableHeatLevel.LOW -> HeatCellPalette(
-            container = Color(0xFFDDF3E6),
-            border = Color(0xFF9CD3B4),
-            text = Color(0xFF103526),
-            secondaryText = Color(0xFF285843),
-            pillBg = Color(0xFF12362A),
+            container = Color(0xFFFFF4E6),
+            border = Color(0xFFFED7AA),
+            text = Color(0xFF7C2D12),
+            secondaryText = Color(0xFF9A3412),
+            pillBg = Color(0xFFEA580C),
             pillText = Color.White
         )
         TableHeatLevel.MEDIUM -> HeatCellPalette(
@@ -276,8 +276,8 @@ fun AdminTablesScreen(
                             onClick = { period = p },
                             label = { Text(p.label, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = GoldAccent,
-                                selectedLabelColor = Color(0xFF241B06)
+                                selectedContainerColor = EmeraldPrimary,
+                                selectedLabelColor = Color.White
                             ),
                             modifier = Modifier.testTag("tables_period_${p.name.lowercase()}")
                         )
@@ -429,7 +429,7 @@ fun AdminTablesScreen(
                             )
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = if (table.isOccupied) EmeraldPrimary else Color(0xFFE8EFEA)
+                                color = if (table.isOccupied) EmeraldPrimary else Color(0xFFFFF2E6)
                             ) {
                                 Text(
                                     text = if (table.isOccupied && table.activeOrder != null) {

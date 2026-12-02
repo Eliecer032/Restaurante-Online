@@ -6,7 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.example.data.models.Product
-import com.example.ui.components.DishShowcaseCarousel
+import com.example.ui.components.DishCarousel
 import com.example.ui.theme.MyApplicationTheme
 import com.example.util.DishCarouselHelper
 import org.junit.Assert.assertEquals
@@ -67,22 +67,24 @@ class DishCarouselTest {
         val center = DishCarouselHelper.computePageTransform(0f)
         assertEquals(1f, center.scale, 0.001f)
         assertEquals(1f, center.alpha, 0.001f)
+        assertEquals(1f, center.zIndex, 0.001f)
         assertTrue(center.isFocused)
 
         val side = DishCarouselHelper.computePageTransform(1f)
         assertTrue(side.scale < center.scale)
         assertTrue(side.alpha < center.alpha)
+        assertTrue(side.zIndex < center.zIndex)
         assertFalse(side.isFocused)
     }
 
     @Test
-    fun dishShowcaseCarouselRendersControlsAndTriggersAddToCart() {
+    fun dishCarouselRendersControlsAndTriggersAddToCart() {
         var addedId: String? = null
         val ordered = DishCarouselHelper.prioritizeCarouselDishes(sampleDishes)
 
         composeTestRule.setContent {
             MyApplicationTheme {
-                DishShowcaseCarousel(
+                DishCarousel(
                     dishes = ordered,
                     categoryMap = mapOf("cat_1" to "Entradas", "cat_2" to "Fuertes"),
                     currency = "$",

@@ -200,7 +200,7 @@ fun ProductCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 10f)
-                    .background(Color(0xFFEFECE5))
+                    .background(Color(0xFFFFF2E6))
             ) {
                 if (product.image.isNotBlank()) {
                     SubcomposeAsyncImage(
@@ -267,7 +267,7 @@ fun ProductCard(
                         modifier = Modifier
                             .padding(8.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(GoldAccent)
+                            .background(EmeraldPrimary)
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                             .align(Alignment.TopStart)
                     ) {
@@ -275,13 +275,13 @@ fun ProductCard(
                             Icon(
                                 imageVector = Icons.Default.Star,
                                 contentDescription = null,
-                                tint = Color(0xFF241B06),
+                                tint = Color.White,
                                 modifier = Modifier.size(10.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
                                 text = "DESTACADO",
-                                color = Color(0xFF241B06),
+                                color = Color.White,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -325,7 +325,7 @@ fun ProductCard(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color(0xB315201B)),
+                            .background(Color(0xB32B1307)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -473,7 +473,7 @@ fun MenuDishListCard(
                 modifier = Modifier
                     .size(104.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFEFECE5))
+                    .background(Color(0xFFFFF2E6))
             ) {
                 if (product.image.isNotBlank()) {
                     SubcomposeAsyncImage(
@@ -529,14 +529,14 @@ fun MenuDishListCard(
                         modifier = Modifier
                             .padding(6.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(GoldAccent)
+                            .background(EmeraldPrimary)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                             .align(Alignment.TopStart)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Star,
                             contentDescription = "Destacado",
-                            tint = Color(0xFF241B06),
+                            tint = Color.White,
                             modifier = Modifier.size(10.dp)
                         )
                     }
@@ -569,7 +569,7 @@ fun MenuDishListCard(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color(0xB315201B)),
+                            .background(Color(0xB32B1307)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -737,7 +737,7 @@ fun DailyMenuCard(
             ) {
                 Text(
                     text = menu.date.uppercase(),
-                    color = GoldAccent,
+                    color = Color(0xFFFFEDD5),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp
@@ -745,12 +745,12 @@ fun DailyMenuCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0x33C8A24A))
+                        .background(Color(0x33FFFFFF))
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = if (menu.available) "Disponible hoy" else "No disponible",
-                        color = GoldAccent,
+                        color = Color.White,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -797,13 +797,13 @@ fun DailyMenuCard(
                     Text(
                         text = "Precio del menú",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFA5B8B0)
+                        color = Color(0xFFFFEDD5)
                     )
                     Text(
                         text = WhatsAppHelper.formatMoney(menu.price, currency),
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
-                            color = GoldAccent,
+                            color = Color.White,
                             fontFamily = FontFamily.Serif
                         )
                     )
@@ -813,8 +813,8 @@ fun DailyMenuCard(
                     onClick = { onOrderWhatsApp(menu) },
                     enabled = menu.available,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = GoldAccent,
-                        contentColor = Color(0xFF241B06)
+                        containerColor = Color.White,
+                        contentColor = EmeraldSecondary
                     ),
                     shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.testTag("order_daily_menu_${menu.id}")
@@ -841,7 +841,7 @@ private fun MenuRowItem(label: String, value: String) {
         Text(
             text = value,
             fontSize = 12.sp,
-            color = Color(0xFFE0EAE5),
+            color = Color(0xFFFFF7EF),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 12.dp)

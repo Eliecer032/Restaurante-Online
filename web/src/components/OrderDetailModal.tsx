@@ -39,7 +39,7 @@ export function OrderDetailModal({
       >
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <Receipt size={18} color="#12362a" />
+            <Receipt size={18} color="#ea580c" />
             <h3>Detalle del pedido #{order.code}</h3>
             <span className={`status-badge ${statusMeta.badgeClass}`}>{statusMeta.label}</span>
           </div>
@@ -117,7 +117,7 @@ export function OrderDetailModal({
 
           {/* Order Items & Totals */}
           <div className="order-detail-box">
-            <strong style={{ fontSize: '0.82rem', color: '#12362a' }}>Productos</strong>
+            <strong style={{ fontSize: '0.82rem', color: '#ea580c' }}>Productos</strong>
             {order.items.map((item, idx) => (
               <div key={`${item.id}-${idx}`} className="order-detail-row">
                 <span>
@@ -137,7 +137,7 @@ export function OrderDetailModal({
                 <span>{formatMoney(order.deliveryCost, settings.currency)}</span>
               </div>
             )}
-            <div className="order-detail-row" style={{ fontSize: '1rem', color: '#12362a' }}>
+            <div className="order-detail-row" style={{ fontSize: '1rem', color: '#ea580c' }}>
               <strong>Total</strong>
               <strong className="font-serif">
                 {formatMoney(order.total, settings.currency)}

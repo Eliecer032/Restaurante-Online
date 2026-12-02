@@ -34,7 +34,7 @@ export function CartDrawer({
         <div
           style={{
             padding: '16px 20px',
-            borderBottom: '1px solid #e8e3da',
+            borderBottom: '1px solid #f2dfd0',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -51,9 +51,9 @@ export function CartDrawer({
 
         <div style={{ flex: 1, overflowY: 'auto', padding: '16px' }}>
           {items.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '48px 16px', color: '#6f7a74' }}>
+            <div style={{ textAlign: 'center', padding: '48px 16px', color: '#6d5c50' }}>
               <ShoppingCart size={44} style={{ margin: '0 auto 12px', opacity: 0.4 }} />
-              <p style={{ fontWeight: 600, color: '#15201b' }}>Tu pedido está vacío</p>
+              <p style={{ fontWeight: 600, color: '#1f1712' }}>Tu pedido está vacío</p>
               <p style={{ fontSize: '0.88rem' }}>
                 Agrega platos de la carta para calcular tu total.
               </p>
@@ -65,7 +65,7 @@ export function CartDrawer({
                   key={item.product.id}
                   style={{
                     background: '#fff',
-                    border: '1px solid #e8e3da',
+                    border: '1px solid #f2dfd0',
                     borderRadius: '14px',
                     padding: '12px',
                     display: 'flex',
@@ -77,7 +77,7 @@ export function CartDrawer({
                     <strong style={{ display: 'block', fontSize: '0.92rem' }}>
                       {item.product.name}
                     </strong>
-                    <span style={{ fontSize: '0.8rem', color: '#6f7a74' }}>
+                    <span style={{ fontSize: '0.8rem', color: '#6d5c50' }}>
                       {formatMoney(item.product.price, currency)} c/u
                     </span>
                     <div
@@ -86,8 +86,8 @@ export function CartDrawer({
                         alignItems: 'center',
                         gap: '8px',
                         marginTop: '8px',
-                        background: '#fbf8f3',
-                        border: '1px solid #e8e3da',
+                        background: '#fff7ef',
+                        border: '1px solid #f2dfd0',
                         borderRadius: '999px',
                         padding: '3px 8px'
                       }}
@@ -113,7 +113,7 @@ export function CartDrawer({
                   <div style={{ textAlign: 'right' }}>
                     <div
                       className="font-serif"
-                      style={{ fontWeight: 700, color: '#12362a', marginBottom: '6px' }}
+                      style={{ fontWeight: 700, color: '#ea580c', marginBottom: '6px' }}
                     >
                       {formatMoney(item.product.price * item.quantity, currency)}
                     </div>
@@ -137,7 +137,7 @@ export function CartDrawer({
             style={{
               padding: '16px 20px',
               background: '#fff',
-              borderTop: '1px solid #e8e3da'
+              borderTop: '1px solid #f2dfd0'
             }}
           >
             <div
@@ -148,7 +148,7 @@ export function CartDrawer({
                 marginBottom: '6px'
               }}
             >
-              <span style={{ color: '#6f7a74' }}>Subtotal</span>
+              <span style={{ color: '#6d5c50' }}>Subtotal</span>
               <strong>{formatMoney(subtotal, currency)}</strong>
             </div>
             <div
@@ -159,7 +159,7 @@ export function CartDrawer({
                 marginBottom: '10px'
               }}
             >
-              <span style={{ color: '#6f7a74' }}>Domicilio (aprox.)</span>
+              <span style={{ color: '#6d5c50' }}>Domicilio (aprox.)</span>
               <strong>{formatMoney(deliveryCost, currency)}</strong>
             </div>
             <div
@@ -167,7 +167,7 @@ export function CartDrawer({
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                borderTop: '1px solid #e8e3da',
+                borderTop: '1px solid #f2dfd0',
                 paddingTop: '10px',
                 marginBottom: '14px'
               }}
@@ -175,7 +175,7 @@ export function CartDrawer({
               <strong>Total estimado</strong>
               <span
                 className="font-serif"
-                style={{ fontSize: '1.25rem', fontWeight: 700, color: '#12362a' }}
+                style={{ fontSize: '1.25rem', fontWeight: 700, color: '#ea580c' }}
               >
                 {formatMoney(total, currency)}
               </span>

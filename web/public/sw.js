@@ -97,6 +97,11 @@ self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data || typeof data !== 'object') return;
 
+  if (data.type === 'RO_SKIP_WAITING') {
+    self.skipWaiting();
+    return;
+  }
+
   if (data.type === 'RO_SHOW_ORDER_NOTIFICATION') {
     const { title, options } = buildNotificationOptions(data.payload || {});
     event.waitUntil(self.registration.showNotification(title, options));

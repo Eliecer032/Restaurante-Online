@@ -69,7 +69,7 @@ import com.example.data.models.Product
 import com.example.data.models.RestaurantSettings
 import com.example.ui.components.CategoryFilterRow
 import com.example.ui.components.DailyMenuCard
-import com.example.ui.components.DishShowcaseCarousel
+import com.example.ui.components.DishCarousel
 import com.example.ui.components.MenuDishListCard
 import com.example.ui.components.OrderStatusBadge
 import com.example.ui.components.ProductCard
@@ -79,6 +79,7 @@ import com.example.ui.theme.CreamBackground
 import com.example.ui.theme.CreamSurface
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.InkText
 import com.example.ui.theme.MutedText
@@ -146,7 +147,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .border(1.5.dp, GoldAccent, RoundedCornerShape(16.dp))
+                        .border(1.5.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
                         .clickable { onViewOrderStatus(activeCustomerOrder) }
                         .testTag("home_active_order_banner"),
                     colors = CardDefaults.cardColors(containerColor = EmeraldPrimary),
@@ -165,7 +166,7 @@ fun HomeScreen(
                         ) {
                             Text(
                                 text = "TU PEDIDO #${activeCustomerOrder.code}",
-                                color = GoldAccent,
+                                color = Color(0xFFFFEDD5),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp
@@ -173,7 +174,7 @@ fun HomeScreen(
                             OrderStatusBadge(status = activeCustomerOrder.status)
                             Text(
                                 text = "Toca para ver el estado en tiempo real",
-                                color = Color(0xFFD6E2DC),
+                                color = Color.White,
                                 fontSize = 11.sp
                             )
                         }
@@ -181,8 +182,8 @@ fun HomeScreen(
                         Button(
                             onClick = { onViewOrderStatus(activeCustomerOrder) },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = GoldAccent,
-                                contentColor = Color(0xFF241B06)
+                                containerColor = Color.White,
+                                contentColor = EmeraldSecondary
                             ),
                             shape = RoundedCornerShape(999.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -197,22 +198,27 @@ fun HomeScreen(
             }
         }
 
-        // Animated 3D Dish Showcase Carousel
-        if (carouselDishes.isNotEmpty()) {
+        // Animated 3D Dish Carousel
+        if (carouselDishes.isNotEmpty() || syncState.isLoading) {
             item {
                 Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    DishShowcaseCarousel(
+                    DishCarousel(
                         dishes = carouselDishes,
                         categoryMap = categoryMap,
                         currency = settings.currency,
                         onAddToCart = onAddToCart,
                         onClickDetail = onClickProduct,
                         title = if (featuredProducts.isNotEmpty()) {
-                            "Platos destacados"
+                            "Platos principales"
                         } else {
-                            "Platos en movimiento"
+                            "Platos destacados"
                         },
-                        eyebrow = "CARRUSEL INTERACTIVO"
+                        eyebrow = if (syncState.isSyncedFromCloud) {
+                            "CARRUSEL 3D · FIRESTORE"
+                        } else {
+                            "CARRUSEL 3D"
+                        },
+                        isLoading = syncState.isLoading
                     )
                 }
             }
@@ -608,9 +614,9 @@ fun HeroBanner(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0x990C1914),
-                            Color(0xCC0C1914),
-                            Color(0xF50C1914)
+                            Color(0x73431407),
+                            Color(0xCC9A3412),
+                            Color(0xF2C2410C)
                         )
                     )
                 )
@@ -626,12 +632,12 @@ fun HeroBanner(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .border(1.dp, GoldAccent.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
                     .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = settings.tagline.uppercase(),
-                    color = GoldAccent,
+                    color = Color.White,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp
@@ -654,7 +660,7 @@ fun HeroBanner(
             Text(
                 text = "Sabores auténticos preparados al momento con ingredientes frescos.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFD6E2DC),
+                color = Color(0xFFFFEDD5),
                 maxLines = 2
             )
 
@@ -667,8 +673,8 @@ fun HeroBanner(
                 Button(
                     onClick = onViewMenu,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = GoldAccent,
-                        contentColor = Color(0xFF241B06)
+                        containerColor = Color.White,
+                        contentColor = EmeraldSecondary
                     ),
                     shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.testTag("hero_view_menu_button")

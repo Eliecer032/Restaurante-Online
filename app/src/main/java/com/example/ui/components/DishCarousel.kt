@@ -75,6 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.example.data.models.Product
@@ -93,17 +94,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun DishShowcaseCarousel(
+fun DishCarousel(
     dishes: List<Product>,
     categoryMap: Map<String, String>,
     currency: String,
     onAddToCart: (Product) -> Unit,
     onClickDetail: (Product) -> Unit,
     modifier: Modifier = Modifier,
-    title: String = "Vitrina de platos",
-    eyebrow: String = "EN MOVIMIENTO"
+    title: String = "Platos principales",
+    eyebrow: String = "CARRUSEL 3D · FIRESTORE",
+    isLoading: Boolean = false
 ) {
-    if (dishes.isEmpty()) return
+    if (dishes.isEmpty()) {
+        if (isLoading) {
+            DishCarouselLoadingPlaceholder(modifier = modifier, title = title, eyebrow = eyebrow)
+        }
+        return
+    }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { dishes.size })
     val isDragged by pagerState.interactionSource.collectIsDraggedAsState()
@@ -156,9 +163,9 @@ fun DishShowcaseCarousel(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            Color(0xFF102E23),
+                            Color(0xFFC2410C),
                             EmeraldPrimary,
-                            EmeraldSecondary
+                            Color(0xFFF97316)
                         )
                     )
                 )
@@ -185,7 +192,7 @@ fun DishShowcaseCarousel(
                             Icon(
                                 imageVector = Icons.Default.AutoAwesome,
                                 contentDescription = null,
-                                tint = GoldAccent,
+                                tint = Color.White,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
@@ -193,7 +200,7 @@ fun DishShowcaseCarousel(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.4.sp,
-                                color = GoldAccent
+                                color = Color.White
                             )
                         }
                         Text(
@@ -216,7 +223,7 @@ fun DishShowcaseCarousel(
                             onClick = { isAutoPlaying = !isAutoPlaying },
                             shape = RoundedCornerShape(999.dp),
                             color = Color.White.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.55f)),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("dish_carousel_autoplay_toggle")
@@ -229,14 +236,14 @@ fun DishShowcaseCarousel(
                                 Icon(
                                     imageVector = if (isAutoPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                     contentDescription = if (isAutoPlaying) "Pausar carrusel" else "Reanudar carrusel",
-                                    tint = GoldAccent,
+                                    tint = Color.White,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     text = if (isAutoPlaying) "Auto" else "Pausa",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFF7E9C0)
+                                    color = Color.White
                                 )
                             }
                         }
@@ -309,7 +316,7 @@ fun DishShowcaseCarousel(
                     val stockCount = product.stock
 
                     val animatedBorderColor by animateColorAsState(
-                        targetValue = if (visuals.isFocused) GoldAccent else Color.White.copy(alpha = 0.25f),
+                        targetValue = if (visuals.isFocused) Color.White else Color.White.copy(alpha = 0.35f),
                         animationSpec = spring(),
                         label = "carousel_border_color"
                     )
@@ -317,13 +324,14 @@ fun DishShowcaseCarousel(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .zIndex(visuals.zIndex)
                             .graphicsLayer {
                                 scaleX = visuals.scale
                                 scaleY = visuals.scale
                                 alpha = visuals.alpha
                                 rotationY = visuals.rotationY
                                 translationY = visuals.translationYDp.dp.toPx()
-                                cameraDistance = 12f * density
+                                cameraDistance = 14f * density
                             }
                             .clip(RoundedCornerShape(20.dp))
                             .border(
@@ -351,7 +359,7 @@ fun DishShowcaseCarousel(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(176.dp)
-                                    .background(Color(0xFFEFECE5))
+                                    .background(Color(0xFFFFF2E6))
                             ) {
                                 if (product.image.isNotBlank()) {
                                     SubcomposeAsyncImage(
@@ -415,7 +423,7 @@ fun DishShowcaseCarousel(
                                         .fillMaxSize()
                                         .background(
                                             Brush.verticalGradient(
-                                                colors = listOf(Color.Transparent, Color(0x800C1914))
+                                                colors = listOf(Color.Transparent, Color(0x80431407))
                                             )
                                         )
                                 )
@@ -428,7 +436,7 @@ fun DishShowcaseCarousel(
                                                 Brush.linearGradient(
                                                     colors = listOf(
                                                         Color.Transparent,
-                                                        Color(0x3DFCF1D2),
+                                                        Color(0x47FFFFFF),
                                                         Color.Transparent
                                                     ),
                                                     start = Offset(shimmerProgress * 600f - 180f, 0f),
@@ -441,7 +449,7 @@ fun DishShowcaseCarousel(
                                 if (product.featured) {
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
-                                        color = GoldAccent,
+                                        color = EmeraldPrimary,
                                         modifier = Modifier
                                             .padding(10.dp)
                                             .align(Alignment.TopStart)
@@ -454,12 +462,12 @@ fun DishShowcaseCarousel(
                                             Icon(
                                                 imageVector = Icons.Default.Star,
                                                 contentDescription = null,
-                                                tint = Color(0xFF241B06),
+                                                tint = Color.White,
                                                 modifier = Modifier.size(11.dp)
                                             )
                                             Text(
                                                 text = "DESTACADO",
-                                                color = Color(0xFF241B06),
+                                                color = Color.White,
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -501,7 +509,7 @@ fun DishShowcaseCarousel(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(Color(0xB315201B)),
+                                            .background(Color(0xB32B1307)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Surface(
@@ -523,7 +531,7 @@ fun DishShowcaseCarousel(
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = EmeraldPrimary.copy(alpha = 0.94f),
-                                    border = BorderStroke(1.dp, GoldAccent),
+                                    border = BorderStroke(1.dp, Color.White),
                                     shadowElevation = 4.dp,
                                     modifier = Modifier
                                         .padding(10.dp)
@@ -531,7 +539,7 @@ fun DishShowcaseCarousel(
                                 ) {
                                     Text(
                                         text = WhatsAppHelper.formatMoney(product.price, currency),
-                                        color = Color(0xFFF9E8B8),
+                                        color = Color.White,
                                         fontFamily = FontFamily.Serif,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
@@ -602,8 +610,8 @@ fun DishShowcaseCarousel(
                                         },
                                         enabled = !isOut,
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = GoldAccent,
-                                            contentColor = Color(0xFF241B06)
+                                            containerColor = EmeraldPrimary,
+                                            contentColor = Color.White
                                         ),
                                         shape = RoundedCornerShape(999.dp),
                                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
@@ -659,7 +667,7 @@ fun DishShowcaseCarousel(
                                     .width(dotWidth)
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(
-                                        if (selected) GoldAccent else Color.White.copy(alpha = 0.32f)
+                                        if (selected) Color.White else Color.White.copy(alpha = 0.35f)
                                     )
                                     .clickable {
                                         coroutineScope.launch {
@@ -674,3 +682,93 @@ fun DishShowcaseCarousel(
         }
     }
 }
+
+@Composable
+fun DishShowcaseCarousel(
+    dishes: List<Product>,
+    categoryMap: Map<String, String>,
+    currency: String,
+    onAddToCart: (Product) -> Unit,
+    onClickDetail: (Product) -> Unit,
+    modifier: Modifier = Modifier,
+    title: String = "Vitrina de platos",
+    eyebrow: String = "EN MOVIMIENTO",
+    isLoading: Boolean = false
+) {
+    DishCarousel(
+        dishes = dishes,
+        categoryMap = categoryMap,
+        currency = currency,
+        onAddToCart = onAddToCart,
+        onClickDetail = onClickDetail,
+        modifier = modifier,
+        title = title,
+        eyebrow = eyebrow,
+        isLoading = isLoading
+    )
+}
+
+@Composable
+private fun DishCarouselLoadingPlaceholder(
+    modifier: Modifier = Modifier,
+    title: String,
+    eyebrow: String
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("dish_carousel_loading"),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = EmeraldPrimary),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = eyebrow,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.4.sp,
+                color = Color.White
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Serif
+                ),
+                color = Color.White
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(210.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 2.5.dp
+                    )
+                    Text(
+                        text = "Cargando imágenes desde Firestore...",
+                        color = Color(0xFFFFEDD5),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+

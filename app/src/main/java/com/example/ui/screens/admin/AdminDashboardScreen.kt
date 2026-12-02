@@ -121,8 +121,8 @@ fun AdminDashboardScreen(
                 Button(
                     onClick = onSimulateOrder,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = GoldAccent,
-                        contentColor = Color(0xFF241B06)
+                        containerColor = EmeraldPrimary,
+                        contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(999.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),

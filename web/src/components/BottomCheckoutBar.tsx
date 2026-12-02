@@ -22,7 +22,7 @@ export function BottomCheckoutBar({
     <div className="bottom-app-bar" role="region" aria-label="Resumen del carrito">
       <div className="bottom-app-bar-inner">
         <button type="button" className="bottom-bar-summary" onClick={onOpenCart}>
-          <ShoppingBag size={22} color={hasItems ? '#c8a24a' : '#a5b8b0'} />
+          <ShoppingBag size={22} color={hasItems ? '#ffffff' : '#ffedd5'} />
           <div>
             <span className="bottom-bar-label">
               {hasItems

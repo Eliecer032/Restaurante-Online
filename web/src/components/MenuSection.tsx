@@ -68,7 +68,7 @@ export function MenuSection({
             {syncState.errorMessage ? (
               <CloudOff size={18} />
             ) : (
-              <Cloud size={18} color="#1f7a4d" />
+              <Cloud size={18} color="#ea580c" />
             )}
             <span>
               {syncState.isLoading
@@ -95,6 +95,8 @@ export function MenuSection({
           products={products}
           categories={categories}
           currency={currency}
+          isLoading={syncState.isLoading}
+          isSyncedFromCloud={syncState.isSyncedFromCloud}
           onAddToCart={onAddToCart}
           onSelectDish={(product) => {
             setDetailDish(product);
@@ -155,15 +157,15 @@ export function MenuSection({
           <div
             style={{
               background: '#fff',
-              border: '1px solid #e8e3da',
+              border: '1px solid #f2dfd0',
               borderRadius: '16px',
               padding: '32px',
               textAlign: 'center'
             }}
           >
-            <Utensils size={34} color="#6f7a74" style={{ margin: '0 auto 10px' }} />
+            <Utensils size={34} color="#6d5c50" style={{ margin: '0 auto 10px' }} />
             <h3 style={{ marginBottom: '6px' }}>No encontramos platos con esos criterios</h3>
-            <p style={{ color: '#6f7a74', margin: '0 0 14px', fontSize: '0.9rem' }}>
+            <p style={{ color: '#6d5c50', margin: '0 0 14px', fontSize: '0.9rem' }}>
               Prueba limpiando los filtros o seleccionando otra categoría.
             </p>
             {(selectedCategory !== 'all' || searchQuery) && (
@@ -309,7 +311,7 @@ export function MenuSection({
 
             <p style={{ margin: '0 0 10px' }}>{detailDish.description}</p>
             {detailDish.ingredients && (
-              <p style={{ color: '#6f7a74', fontSize: '0.86rem', margin: '0 0 16px' }}>
+              <p style={{ color: '#6d5c50', fontSize: '0.86rem', margin: '0 0 16px' }}>
                 <strong>Ingredientes:</strong> {detailDish.ingredients}
               </p>
             )}

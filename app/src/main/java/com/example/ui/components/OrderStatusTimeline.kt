@@ -136,7 +136,7 @@ fun OrderStatusTimeline(
                     else -> CreamSurface
                 }
                 val nodeTint = when {
-                    isCurrent -> Color(0xFF241B06)
+                    isCurrent -> Color.White
                     isDone -> Color.White
                     else -> MutedText
                 }

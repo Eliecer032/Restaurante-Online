@@ -124,8 +124,8 @@ fun AdminProductsScreen(
             Button(
                 onClick = onAddProduct,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = GoldAccent,
-                    contentColor = Color(0xFF241B06)
+                    containerColor = EmeraldPrimary,
+                    contentColor = Color.White
                 ),
                 shape = RoundedCornerShape(999.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
@@ -251,7 +251,7 @@ fun AdminProductRow(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFFEBE6DC)),
+                        .background(Color(0xFFFFF2E6)),
                     contentAlignment = Alignment.Center
                 ) {
                     Text("🍽️", fontSize = 20.sp)

@@ -90,7 +90,7 @@ export function AdminSchedulePanel({ settings, onNotify }: AdminSchedulePanelPro
         <div className="schedule-admin-header">
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-              <Clock size={18} color="#12362a" />
+              <Clock size={18} color="#ea580c" />
               <h3 style={{ margin: 0 }}>Horarios de atención por día</h3>
             </div>
             <p className="schedule-admin-subtitle">

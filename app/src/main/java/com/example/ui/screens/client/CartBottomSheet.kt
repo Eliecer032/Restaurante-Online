@@ -229,8 +229,8 @@ fun CartBottomSheet(
                     Button(
                         onClick = onCheckout,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = GoldAccent,
-                            contentColor = Color(0xFF241B06)
+                            containerColor = EmeraldPrimary,
+                            contentColor = Color.White
                         ),
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier
@@ -283,7 +283,7 @@ fun CartItemRow(
                 modifier = Modifier
                     .size(54.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFFEBE6DC)),
+                    .background(Color(0xFFFFF2E6)),
                 contentAlignment = Alignment.Center
             ) {
                 Text("🍽️", fontSize = 20.sp)

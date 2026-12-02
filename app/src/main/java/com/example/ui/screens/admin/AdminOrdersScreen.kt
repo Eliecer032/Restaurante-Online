@@ -329,15 +329,15 @@ fun AdminOrdersScreen(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = GoldAccent,
-                                selectedLabelColor = Color(0xFF241B06),
+                                selectedContainerColor = EmeraldPrimary,
+                                selectedLabelColor = Color.White,
                                 containerColor = CreamSurface,
                                 labelColor = InkText
                             ),
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = isSelected,
-                                borderColor = if (isSelected) GoldAccent else CardBorder,
+                                borderColor = if (isSelected) EmeraldPrimary else CardBorder,
                                 borderWidth = 1.dp
                             ),
                             shape = RoundedCornerShape(999.dp),
@@ -369,15 +369,15 @@ fun AdminOrdersScreen(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = GoldAccent,
-                                selectedLabelColor = Color(0xFF241B06),
+                                selectedContainerColor = EmeraldPrimary,
+                                selectedLabelColor = Color.White,
                                 containerColor = CreamSurface,
                                 labelColor = InkText
                             ),
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = isCustom,
-                                borderColor = if (isCustom) GoldAccent else CardBorder,
+                                borderColor = if (isCustom) EmeraldPrimary else CardBorder,
                                 borderWidth = 1.dp
                             ),
                             shape = RoundedCornerShape(999.dp),
@@ -474,15 +474,15 @@ fun AdminOrdersScreen(
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = GoldAccent,
-                                    selectedLabelColor = Color(0xFF241B06),
+                                    selectedContainerColor = EmeraldPrimary,
+                                    selectedLabelColor = Color.White,
                                     containerColor = CreamSurface,
                                     labelColor = InkText
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = isSelected,
-                                    borderColor = if (isSelected) GoldAccent else CardBorder,
+                                    borderColor = if (isSelected) EmeraldPrimary else CardBorder,
                                     borderWidth = 1.dp
                                 ),
                                 shape = RoundedCornerShape(999.dp),

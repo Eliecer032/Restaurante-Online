@@ -384,7 +384,7 @@ fun CheckoutDialog(
                                                         text = "Pedido en curso",
                                                         fontSize = 10.sp,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = if (isChosen) Color(0xFFFFF3CC) else Color(0xFF7C5808)
+                                                        color = if (isChosen) Color.White else Color(0xFF9A3412)
                                                     )
                                                 }
                                                 Text(
@@ -399,7 +399,7 @@ fun CheckoutDialog(
                                                 Text(
                                                     text = "Disponible",
                                                     fontSize = 10.sp,
-                                                    color = if (isChosen) Color(0xFFC4D5CC) else MutedText
+                                                    color = if (isChosen) Color(0xFFFFEDD5) else MutedText
                                                 )
                                             }
                                         }
@@ -426,7 +426,7 @@ fun CheckoutDialog(
                             Text(
                                 text = "La Mesa #${selectedActiveOrder.tableNumber} tiene un Pedido en curso (#${selectedActiveOrder.code}). Si deseas agregar más platos a esta mesa, puedes continuar.",
                                 fontSize = 11.sp,
-                                color = Color(0xFF6C4D07),
+                                color = Color(0xFF9A3412),
                                 lineHeight = 15.sp
                             )
                         }
@@ -611,8 +611,8 @@ fun CheckoutDialog(
                             )
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = GoldAccent,
-                            contentColor = Color(0xFF241B06)
+                            containerColor = EmeraldPrimary,
+                            contentColor = Color.White
                         ),
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier
@@ -653,7 +653,7 @@ private fun DeliveryOptionCard(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isSelected) GoldAccent else InkText,
+                tint = if (isSelected) Color.White else InkText,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -666,7 +666,7 @@ private fun DeliveryOptionCard(
             Text(
                 text = subtitle,
                 fontSize = 10.sp,
-                color = if (isSelected) Color(0xFFC4D5CC) else MutedText
+                color = if (isSelected) Color(0xFFFFEDD5) else MutedText
             )
         }
     }

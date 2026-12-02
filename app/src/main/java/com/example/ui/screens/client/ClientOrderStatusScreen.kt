@@ -348,7 +348,7 @@ fun ClientOrderStatusScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFFFFFCF5))
+                                .background(Color(0xFFFFFBF7))
                                 .border(1.dp, GoldAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -391,7 +391,7 @@ fun ClientOrderStatusScreen(
                                 LinearProgressIndicator(
                                     progress = { summary.progress },
                                     color = EmeraldPrimary,
-                                    trackColor = Color(0xFFE9E2D3),
+                                    trackColor = Color(0xFFFFEDD5),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(7.dp)

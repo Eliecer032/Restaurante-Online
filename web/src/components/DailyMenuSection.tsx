@@ -47,7 +47,7 @@ export function DailyMenuSection({ dailyMenus, settings }: DailyMenuSectionProps
             )}
             <span
               style={{
-                color: '#c8a24a',
+                color: '#ffedd5',
                 fontSize: '0.78rem',
                 fontWeight: 700,
                 letterSpacing: '0.08em',
@@ -61,10 +61,10 @@ export function DailyMenuSection({ dailyMenus, settings }: DailyMenuSectionProps
             </h3>
             <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
               <div>
-                <div style={{ fontSize: '0.76rem', color: '#a5b8b0' }}>Precio del menú</div>
+                <div style={{ fontSize: '0.76rem', color: '#ffedd5' }}>Precio del menú</div>
                 <div
                   className="font-serif"
-                  style={{ fontSize: '1.5rem', fontWeight: 700, color: '#c8a24a' }}
+                  style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff' }}
                 >
                   {formatMoney(menu.price, settings.currency)}
                 </div>
@@ -90,7 +90,7 @@ export function DailyMenuSection({ dailyMenus, settings }: DailyMenuSectionProps
             {courses.map((course) => (
               <div key={course.label} className="daily-row">
                 <strong>{course.label}</strong>
-                <span style={{ color: '#e0eae5', textAlign: 'right' }}>{course.value}</span>
+                <span style={{ color: '#fff7ef', textAlign: 'right' }}>{course.value}</span>
               </div>
             ))}
           </div>

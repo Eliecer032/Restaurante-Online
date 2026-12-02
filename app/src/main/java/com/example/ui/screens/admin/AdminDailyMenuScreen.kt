@@ -100,8 +100,8 @@ fun AdminDailyMenuScreen(
             Button(
                 onClick = onAddMenu,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = GoldAccent,
-                    contentColor = Color(0xFF241B06)
+                    containerColor = EmeraldPrimary,
+                    contentColor = Color.White
                 ),
                 shape = RoundedCornerShape(999.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),

@@ -104,13 +104,13 @@ interface SalesAnalyticsPanelProps {
 }
 
 const POPULAR_BAR_COLORS = [
-  '#12362a',
-  '#1d4a39',
-  '#c8a24a',
-  '#b58d35',
-  '#8c6b22',
-  '#4e6e5f',
-  '#768f83'
+  '#ea580c',
+  '#f97316',
+  '#c2410c',
+  '#fb923c',
+  '#9a3412',
+  '#fdba74',
+  '#7c2d12'
 ];
 
 export function SalesAnalyticsPanel({ orders, currency }: SalesAnalyticsPanelProps) {
@@ -255,17 +255,17 @@ export function SalesAnalyticsPanel({ orders, currency }: SalesAnalyticsPanelPro
                   data={activeSalesSeries}
                   margin={{ top: 10, right: 10, left: 0, bottom: 4 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e8e3da" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f2dfd0" vertical={false} />
                   <XAxis
                     dataKey="label"
-                    tick={{ fill: '#6f7a74', fontSize: 11 }}
-                    axisLine={{ stroke: '#e8e3da' }}
+                    tick={{ fill: '#6d5c50', fontSize: 11 }}
+                    axisLine={{ stroke: '#f2dfd0' }}
                     tickLine={false}
                     interval={period === 'daily' ? 4 : 0}
                     minTickGap={14}
                   />
                   <YAxis
-                    tick={{ fill: '#6f7a74', fontSize: 11 }}
+                    tick={{ fill: '#6d5c50', fontSize: 11 }}
                     axisLine={false}
                     tickLine={false}
                     width={54}
@@ -276,7 +276,7 @@ export function SalesAnalyticsPanel({ orders, currency }: SalesAnalyticsPanelPro
                     }
                   />
                   <Tooltip
-                    cursor={{ fill: 'rgba(200, 162, 74, 0.14)' }}
+                    cursor={{ fill: 'rgba(249, 115, 22, 0.14)' }}
                     content={<SalesTooltip currency={currency} />}
                   />
                   <Bar
@@ -292,10 +292,10 @@ export function SalesAnalyticsPanel({ orders, currency }: SalesAnalyticsPanelPro
                           summary.bestDay &&
                           period === 'daily' &&
                           entry.key === summary.bestDay.key
-                            ? '#c8a24a'
+                            ? '#c2410c'
                             : entry.total > 0
-                            ? '#12362a'
-                            : '#e8e3da'
+                            ? '#f97316'
+                            : '#f2dfd0'
                         }
                       />
                     ))}
@@ -354,12 +354,12 @@ export function SalesAnalyticsPanel({ orders, currency }: SalesAnalyticsPanelPro
                     layout="vertical"
                     margin={{ top: 6, right: 18, left: 6, bottom: 4 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e8e3da" horizontal={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f2dfd0" horizontal={false} />
                     <XAxis
                       type="number"
                       allowDecimals={false}
-                      tick={{ fill: '#6f7a74', fontSize: 11 }}
-                      axisLine={{ stroke: '#e8e3da' }}
+                      tick={{ fill: '#6d5c50', fontSize: 11 }}
+                      axisLine={{ stroke: '#f2dfd0' }}
                       tickLine={false}
                       tickFormatter={(value: number) =>
                         popularMetric === 'revenue'
@@ -373,12 +373,12 @@ export function SalesAnalyticsPanel({ orders, currency }: SalesAnalyticsPanelPro
                       type="category"
                       dataKey="shortName"
                       width={136}
-                      tick={{ fill: '#15201b', fontSize: 11.5, fontWeight: 500 }}
+                      tick={{ fill: '#1f1712', fontSize: 11.5, fontWeight: 500 }}
                       axisLine={false}
                       tickLine={false}
                     />
                     <Tooltip
-                      cursor={{ fill: 'rgba(18, 54, 42, 0.06)' }}
+                      cursor={{ fill: 'rgba(234, 88, 12, 0.08)' }}
                       content={<PopularProductTooltip currency={currency} />}
                     />
                     <Bar

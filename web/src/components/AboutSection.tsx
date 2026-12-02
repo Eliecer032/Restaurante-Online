@@ -73,7 +73,7 @@ export function AboutSection({ settings }: AboutSectionProps) {
               <div className="info-icon">{card.icon}</div>
               <div className="info-card-body">
                 <h3 style={{ fontSize: '1rem', marginBottom: '4px' }}>{card.title}</h3>
-                <p style={{ margin: 0, color: '#6f7a74', fontSize: '0.86rem' }}>
+                <p style={{ margin: 0, color: '#6d5c50', fontSize: '0.86rem' }}>
                   {card.text}
                 </p>
                 {card.action}

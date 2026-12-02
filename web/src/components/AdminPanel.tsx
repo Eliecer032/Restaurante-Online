@@ -55,14 +55,19 @@ import {
   unlockAudioAlert
 } from '../utils/soundAlert';
 import {
+  disableAndUnsubscribeWebPush,
   formatAdminTabTitle,
   formatPushPermissionLabel,
   getNotificationPermission,
   getWebPushPreference,
+  inspectServiceWorkerStatus,
+  isServiceWorkerSupported,
   registerWebPushServiceWorker,
   requestWebPushPermission,
   saveWebPushPreference,
   triggerOrderWebPushNotification,
+  updateAndRefreshServiceWorker,
+  type ServiceWorkerStatusSnapshot,
   type WebPushPermissionState
 } from '../utils/webPushNotifications';
 import {
@@ -73,6 +78,7 @@ import {
 } from '../utils/productStock';
 import { formatMoney } from '../utils/whatsapp';
 import { AdminSchedulePanel } from './AdminSchedulePanel';
+import { AdminWebPushSettingsSection } from './AdminWebPushSettingsSection';
 import { ImageUploadField } from './ImageUploadField';
 import { OrderDetailModal } from './OrderDetailModal';
 import { OrderTicketModal } from './OrderTicketModal';
@@ -116,7 +122,7 @@ export function AdminPinModal({
       <div className="modal-card" style={{ maxWidth: '400px' }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Lock size={18} color="#12362a" />
+            <Lock size={18} color="#ea580c" />
             <h3>Acceso Administrativo</h3>
           </div>
           <button type="button" onClick={onClose} aria-label="Cerrar">
@@ -149,7 +155,7 @@ export function AdminPinModal({
                   right: '10px',
                   top: '50%',
                   transform: 'translateY(-50%)',
-                  color: '#6f7a74'
+                  color: '#6d5c50'
                 }}
               >
                 {showPin ? <EyeOff size={17} /> : <Eye size={17} />}
@@ -229,6 +235,15 @@ export function AdminPanel({
   );
   const [swReady, setSwReady] = useState<boolean>(false);
   const [hasPushSubscription, setHasPushSubscription] = useState<boolean>(false);
+  const [isPushBusy, setIsPushBusy] = useState<boolean>(false);
+  const [swSnapshot, setSwSnapshot] = useState<ServiceWorkerStatusSnapshot>(() => ({
+    supported: isServiceWorkerSupported(),
+    registered: false,
+    state: isServiceWorkerSupported() ? 'unregistered' : 'unsupported',
+    scope: './',
+    hasPushSubscription: false,
+    scriptUrl: ''
+  }));
   const [isRefreshingOrders, setIsRefreshingOrders] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] = useState<OrdersSyncStatus>('ok');
   const [lastSyncedAt, setLastSyncedAt] = useState<number>(() => Date.now());
@@ -503,6 +518,7 @@ export function AdminPanel({
         setSwReady(true);
       }
       setHasPushSubscription(result.hasPushSubscription);
+      void syncServiceWorkerSnapshot();
 
       if (result.permission === 'granted') {
         setWebPushEnabled(true);
@@ -582,6 +598,7 @@ export function AdminPanel({
         swRegistrationRef.current = permResult.registration;
         setSwReady(true);
       }
+      void syncServiceWorkerSnapshot();
       if (permResult.permission === 'granted') {
         const pushRes = await triggerOrderWebPushNotification([previewOrder], settings.currency, {
           force: true,
@@ -616,15 +633,112 @@ export function AdminPanel({
     }
   };
 
+  const syncServiceWorkerSnapshot = useCallback(async () => {
+    const snap = await inspectServiceWorkerStatus();
+    setSwSnapshot(snap);
+    setSwReady(snap.registered);
+    setHasPushSubscription(snap.hasPushSubscription);
+    setPushPermission(getNotificationPermission());
+    return snap;
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'settings') {
+      void syncServiceWorkerSnapshot();
+    }
+  }, [tab, syncServiceWorkerSnapshot]);
+
+  const handleSetWebPushEnabledFromSettings = async (nextEnabled: boolean) => {
+    const currentPermission = getNotificationPermission();
+    setPushPermission(currentPermission);
+
+    if (currentPermission === 'unsupported') {
+      onNotify('Este navegador no soporta notificaciones Web Push');
+      return;
+    }
+
+    if (currentPermission === 'denied') {
+      onNotify(
+        'Las notificaciones están bloqueadas en el navegador; habilítalas en Configuración del sitio'
+      );
+      return;
+    }
+
+    if (nextEnabled && currentPermission === 'default') {
+      await handleToggleWebPush();
+      await syncServiceWorkerSnapshot();
+      return;
+    }
+
+    setIsPushBusy(true);
+    try {
+      setWebPushEnabled(nextEnabled);
+      webPushEnabledRef.current = nextEnabled;
+      saveWebPushPreference(nextEnabled);
+
+      if (nextEnabled) {
+        await unlockAudioAlert();
+        const vapidKey = import.meta.env.VITE_WEB_PUSH_VAPID_KEY as string | undefined;
+        const regResult = await registerWebPushServiceWorker(vapidKey);
+        swRegistrationRef.current = regResult.registration;
+        await syncServiceWorkerSnapshot();
+        onNotify('Notificaciones Push activadas para nuevos pedidos');
+      } else {
+        await syncServiceWorkerSnapshot();
+        onNotify('Notificaciones Push desactivadas');
+      }
+    } finally {
+      setIsPushBusy(false);
+    }
+  };
+
+  const handleRefreshServiceWorker = async () => {
+    setIsPushBusy(true);
+    try {
+      const vapidKey = import.meta.env.VITE_WEB_PUSH_VAPID_KEY as string | undefined;
+      const result = await updateAndRefreshServiceWorker(vapidKey);
+      swRegistrationRef.current = result.registration;
+      setSwSnapshot(result.snapshot);
+      setSwReady(result.snapshot.registered);
+      setHasPushSubscription(result.snapshot.hasPushSubscription);
+      setPushPermission(getNotificationPermission());
+      onNotify(
+        result.snapshot.registered
+          ? 'Service Worker actualizado y activo en segundo plano'
+          : result.error || 'No se pudo registrar el Service Worker'
+      );
+    } finally {
+      setIsPushBusy(false);
+    }
+  };
+
+  const handleResetPushSubscription = async () => {
+    setIsPushBusy(true);
+    try {
+      setWebPushEnabled(false);
+      webPushEnabledRef.current = false;
+      const snap = await disableAndUnsubscribeWebPush();
+      setSwSnapshot(snap);
+      setSwReady(snap.registered);
+      setHasPushSubscription(snap.hasPushSubscription);
+      onNotify('Notificaciones Push desactivadas y suscripción desvinculada');
+    } finally {
+      setIsPushBusy(false);
+    }
+  };
+
   useEffect(() => {
     let active = true;
     const vapidKey = import.meta.env.VITE_WEB_PUSH_VAPID_KEY as string | undefined;
 
-    void registerWebPushServiceWorker(vapidKey).then((res) => {
+    void registerWebPushServiceWorker(vapidKey).then(async (res) => {
       if (!active) return;
       swRegistrationRef.current = res.registration;
-      setSwReady(res.registered);
-      setHasPushSubscription(res.hasPushSubscription);
+      const snap = await inspectServiceWorkerStatus();
+      if (!active) return;
+      setSwSnapshot(snap);
+      setSwReady(res.registered || snap.registered);
+      setHasPushSubscription(res.hasPushSubscription || snap.hasPushSubscription);
       setPushPermission(getNotificationPermission());
     });
 
@@ -652,7 +766,7 @@ export function AdminPanel({
     };
 
     const handleVisibilityOrFocus = () => {
-      setPushPermission(getNotificationPermission());
+      void syncServiceWorkerSnapshot();
       if (!document.hidden) {
         setBackgroundAlertsCount(0);
         document.title = baseTitleRef.current;
@@ -670,7 +784,7 @@ export function AdminPanel({
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.title = baseTitleRef.current;
     };
-  }, [runOrdersRefresh]);
+  }, [runOrdersRefresh, syncServiceWorkerSnapshot]);
 
   useEffect(() => {
     if (backgroundAlertsCount <= 0) {
@@ -932,7 +1046,7 @@ export function AdminPanel({
         {pushPermission === 'default' && (
           <div className="admin-push-callout" role="region" aria-label="Activar notificaciones Push">
             <div className="admin-push-callout-copy">
-              <BellRing size={18} color="#12362a" />
+              <BellRing size={18} color="#ea580c" />
               <div>
                 <strong>Recibe alertas aunque cambies de pestaña o aplicación</strong>
                 <span>
@@ -1098,15 +1212,15 @@ export function AdminPanel({
             <div className="stats-grid">
               <div className="stat-card">
                 <div className="stat-value">{orders.length}</div>
-                <div style={{ fontSize: '0.8rem', color: '#6f7a74' }}>Pedidos totales</div>
+                <div style={{ fontSize: '0.8rem', color: '#6d5c50' }}>Pedidos totales</div>
               </div>
               <div className="stat-card">
                 <div className="stat-value">{pendingOrders}</div>
-                <div style={{ fontSize: '0.8rem', color: '#6f7a74' }}>Pendientes</div>
+                <div style={{ fontSize: '0.8rem', color: '#6d5c50' }}>Pendientes</div>
               </div>
               <div className="stat-card">
                 <div className="stat-value">{products.length}</div>
-                <div style={{ fontSize: '0.8rem', color: '#6f7a74' }}>Platos en carta</div>
+                <div style={{ fontSize: '0.8rem', color: '#6d5c50' }}>Platos en carta</div>
               </div>
               <button
                 type="button"
@@ -1115,13 +1229,13 @@ export function AdminPanel({
                 title="Abrir mapa de calor de rotación y ocupación de mesas"
               >
                 <div className="stat-value">{configuredTableCount}</div>
-                <div style={{ fontSize: '0.8rem', color: '#6f7a74' }}>
+                <div style={{ fontSize: '0.8rem', color: '#6d5c50' }}>
                   Mesas numeradas · Ver mapa →
                 </div>
               </button>
               <div className="stat-card">
                 <div className="stat-value">{formatMoney(totalSales, settings.currency)}</div>
-                <div style={{ fontSize: '0.8rem', color: '#6f7a74' }}>Ventas acumuladas</div>
+                <div style={{ fontSize: '0.8rem', color: '#6d5c50' }}>Ventas acumuladas</div>
               </div>
             </div>
 
@@ -1149,7 +1263,7 @@ export function AdminPanel({
             <div className="date-filter-card">
               <div className="date-filter-header">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Calendar size={17} color="#12362a" />
+                  <Calendar size={17} color="#ea580c" />
                   <strong>Filtrar pedidos por fecha</strong>
                 </div>
                 <span className="date-filter-count">
@@ -1223,7 +1337,7 @@ export function AdminPanel({
 
               <div className="orders-service-filter-row">
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#12362a' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#ea580c' }}>
                     Modalidad / Mesa:
                   </span>
                   {(
@@ -1302,7 +1416,7 @@ export function AdminPanel({
 
             {filteredOrders.length === 0 ? (
               <div className="empty-orders-card">
-                <Calendar size={28} color="#9c7724" />
+                <Calendar size={28} color="#ea580c" />
                 <strong>
                   {hasDateFilter
                     ? 'No hay pedidos en el rango de fechas seleccionado'
@@ -1348,7 +1462,7 @@ export function AdminPanel({
                             </span>
                           ) : null}
                         </div>
-                        <div style={{ fontSize: '0.82rem', color: '#6f7a74' }}>
+                        <div style={{ fontSize: '0.82rem', color: '#6d5c50' }}>
                           {formatTicketDateTime(order.createdAt)} · {order.phone} ·{' '}
                           {order.deliveryType === 'mesa'
                             ? order.tableNumber
@@ -1376,7 +1490,7 @@ export function AdminPanel({
                         flexWrap: 'wrap'
                       }}
                     >
-                      <strong className="font-serif" style={{ color: '#12362a' }}>
+                      <strong className="font-serif" style={{ color: '#ea580c' }}>
                         {formatMoney(order.total, settings.currency)}
                       </strong>
                       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1410,7 +1524,7 @@ export function AdminPanel({
                           style={{
                             padding: '6px 10px',
                             borderRadius: '8px',
-                            border: '1px solid #e8e3da'
+                            border: '1px solid #f2dfd0'
                           }}
                         >
                           {Object.entries(ORDER_STATUS_META).map(([statusKey, statusMeta]) => (
@@ -1549,7 +1663,7 @@ export function AdminPanel({
                           onNotify(p.featured ? 'Quitado de destacados' : 'Plato destacado');
                         }}
                       >
-                        <Star size={13} fill={p.featured ? '#c8a24a' : 'none'} />
+                        <Star size={13} fill={p.featured ? '#f97316' : 'none'} />
                       </button>
                       <button
                         type="button"
@@ -1673,10 +1787,10 @@ export function AdminPanel({
                         <div className="stock-control-card">
                           <div className="stock-control-header">
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <Package size={16} color="#12362a" />
+                              <Package size={16} color="#ea580c" />
                               <div>
                                 <strong>Control de inventario y stock</strong>
-                                <div style={{ fontSize: '0.76rem', color: '#6f7a74' }}>
+                                <div style={{ fontSize: '0.76rem', color: '#6d5c50' }}>
                                   Muestra alertas visuales cuando queden pocas unidades
                                 </div>
                               </div>
@@ -1825,7 +1939,7 @@ export function AdminPanel({
                   flex: 1,
                   padding: '10px 14px',
                   borderRadius: '10px',
-                  border: '1px solid #e8e3da',
+                  border: '1px solid #f2dfd0',
                   background: '#fff'
                 }}
               />
@@ -1840,7 +1954,7 @@ export function AdminPanel({
                   key={cat.id}
                   style={{
                     background: '#fff',
-                    border: '1px solid #e8e3da',
+                    border: '1px solid #f2dfd0',
                     borderRadius: '12px',
                     padding: '12px',
                     display: 'flex',
@@ -1973,7 +2087,25 @@ export function AdminPanel({
         )}
 
         {tab === 'settings' && (
-          <div className="modal-card" style={{ maxWidth: '640px' }}>
+          <div className="admin-settings-stack">
+            <AdminWebPushSettingsSection
+              webPushEnabled={webPushEnabled}
+              soundAlertEnabled={soundAlertEnabled}
+              pushPermission={pushPermission}
+              swSnapshot={swSnapshot}
+              isBusy={isPushBusy}
+              onToggleWebPushEnabled={handleSetWebPushEnabledFromSettings}
+              onToggleSoundAlert={handleToggleSoundAlert}
+              onRequestPermission={async () => {
+                await handleToggleWebPush();
+                await syncServiceWorkerSnapshot();
+              }}
+              onRefreshServiceWorker={handleRefreshServiceWorker}
+              onTestPushNotification={handleTestWebPushAlert}
+              onResetPushSubscription={handleResetPushSubscription}
+            />
+
+            <div className="modal-card" style={{ maxWidth: '100%' }}>
             <form
               className="form-grid"
               onSubmit={async (e) => {
@@ -2132,7 +2264,7 @@ export function AdminPanel({
                   >
                     <Plus size={15} />
                   </button>
-                  <span style={{ fontSize: '0.8rem', color: '#6f7a74' }}>
+                  <span style={{ fontSize: '0.8rem', color: '#6d5c50' }}>
                     {settingsForm.tableCount > 0
                       ? `Mesas habilitadas: 1 a ${settingsForm.tableCount}`
                       : 'Servicio en mesa deshabilitado'}
@@ -2191,6 +2323,7 @@ export function AdminPanel({
               </div>
             </form>
           </div>
+        </div>
         )}
       </div>
 

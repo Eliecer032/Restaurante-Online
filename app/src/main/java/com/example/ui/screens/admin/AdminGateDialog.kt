@@ -224,8 +224,8 @@ fun AdminGateDialog(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = GoldAccent,
-                        contentColor = Color(0xFF241B06)
+                        containerColor = EmeraldPrimary,
+                        contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(999.dp),
                     modifier = Modifier

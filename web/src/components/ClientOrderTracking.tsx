@@ -197,7 +197,7 @@ export function ClientOrderTrackingPanel({
               </strong>
             </div>
             <div className="ticket-divider" style={{ margin: '4px 0' }} />
-            <strong style={{ fontSize: '0.8rem', color: '#12362a' }}>Resumen de platos</strong>
+            <strong style={{ fontSize: '0.8rem', color: '#ea580c' }}>Resumen de platos</strong>
             {displayedOrder.items.map((item, idx) => (
               <div key={`${item.id}-${idx}`} className="order-detail-row">
                 <span>
@@ -206,7 +206,7 @@ export function ClientOrderTrackingPanel({
                 <strong>{formatMoney(item.price * item.quantity, settings.currency)}</strong>
               </div>
             ))}
-            <div className="order-detail-row" style={{ fontSize: '0.96rem', color: '#12362a', marginTop: '4px' }}>
+            <div className="order-detail-row" style={{ fontSize: '0.96rem', color: '#ea580c', marginTop: '4px' }}>
               <strong>Total</strong>
               <strong className="font-serif">
                 {formatMoney(displayedOrder.total, settings.currency)}
@@ -232,7 +232,7 @@ export function ClientOrderTrackingPanel({
         </div>
       ) : (
         <div className="client-tracking-empty">
-          <Clock size={32} color="#12362a" style={{ opacity: 0.75 }} />
+          <Clock size={32} color="#ea580c" style={{ opacity: 0.75 }} />
           <h4>
             {lookupQuery.trim()
               ? `No encontramos pedidos para "${lookupQuery.trim()}"`
@@ -327,7 +327,7 @@ export function ClientOrderStatusModal({
       >
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <ClipboardList size={18} color="#12362a" />
+            <ClipboardList size={18} color="#ea580c" />
             <h3>Estado de tu pedido</h3>
             {activeCount > 0 && (
               <span className="client-active-pill">{activeCount} en curso</span>

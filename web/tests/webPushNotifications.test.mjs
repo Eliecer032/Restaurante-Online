@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildOrderNotificationPayload,
+  canReceiveBackgroundPush,
+  describePushConfigurationSummary,
   formatAdminTabTitle,
   formatPushPermissionLabel,
+  formatServiceWorkerStateLabel,
   urlBase64ToUint8Array
 } from '../src/utils/webPushNotifications.ts';
 
@@ -73,3 +76,67 @@ test('urlBase64ToUint8Array decodes URL-safe base64 VAPID keys into bytes', () =
   assert.equal(bytes.length, 13);
   assert.equal(Buffer.from(bytes).toString('utf8'), 'Hello-world_!');
 });
+
+test('canReceiveBackgroundPush requires granted permission, enabled flag, and active SW registration', () => {
+  assert.equal(canReceiveBackgroundPush('granted', true, true), true);
+  assert.equal(canReceiveBackgroundPush('granted', false, true), false);
+  assert.equal(canReceiveBackgroundPush('granted', true, false), false);
+  assert.equal(canReceiveBackgroundPush('default', true, true), false);
+  assert.equal(canReceiveBackgroundPush('denied', true, true), false);
+});
+
+test('formatServiceWorkerStateLabel maps all Service Worker lifecycle states', () => {
+  assert.equal(formatServiceWorkerStateLabel('active'), 'Activo en segundo plano');
+  assert.equal(formatServiceWorkerStateLabel('waiting'), 'Pendiente de activación');
+  assert.equal(formatServiceWorkerStateLabel('installing'), 'Instalando...');
+  assert.equal(formatServiceWorkerStateLabel('unregistered'), 'Sin registrar');
+  assert.equal(formatServiceWorkerStateLabel('unsupported'), 'No compatible');
+});
+
+test('describePushConfigurationSummary summarizes supported, denied, pending, paused, and active states', () => {
+  const activeSnapshot = {
+    supported: true,
+    registered: true,
+    state: 'active',
+    scope: 'https://example.com/',
+    hasPushSubscription: false,
+    scriptUrl: 'https://example.com/sw.js'
+  };
+
+  const active = describePushConfigurationSummary(activeSnapshot, 'granted', true);
+  assert.equal(active.ready, true);
+  assert.equal(active.badgeTone, 'active');
+
+  const paused = describePushConfigurationSummary(activeSnapshot, 'granted', false);
+  assert.equal(paused.ready, false);
+  assert.equal(paused.badgeTone, 'paused');
+
+  const blocked = describePushConfigurationSummary(activeSnapshot, 'denied', true);
+  assert.equal(blocked.ready, false);
+  assert.equal(blocked.badgeTone, 'blocked');
+
+  const pending = describePushConfigurationSummary(
+    { ...activeSnapshot, registered: false, state: 'unregistered' },
+    'default',
+    true
+  );
+  assert.equal(pending.ready, false);
+  assert.equal(pending.badgeTone, 'pending');
+
+  const missingSw = describePushConfigurationSummary(
+    { ...activeSnapshot, registered: false, state: 'unregistered' },
+    'granted',
+    true
+  );
+  assert.equal(missingSw.ready, false);
+  assert.equal(missingSw.badgeTone, 'pending');
+
+  const unsupported = describePushConfigurationSummary(
+    { ...activeSnapshot, supported: false, registered: false, state: 'unsupported' },
+    'unsupported',
+    true
+  );
+  assert.equal(unsupported.ready, false);
+  assert.equal(unsupported.badgeTone, 'unsupported');
+});
+

@@ -12,6 +12,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Category, Product } from '../types/models';
 import {
+  computeCarouselCard3DTransform,
   getRelativeCarouselOffset,
   prioritizeCarouselDishes,
   wrapCarouselIndex
@@ -23,6 +24,8 @@ interface DishCarouselProps {
   products: Product[];
   categories: Category[];
   currency: string;
+  isLoading?: boolean;
+  isSyncedFromCloud?: boolean;
   onAddToCart: (product: Product, quantity?: number) => void;
   onSelectDish: (product: Product) => void;
 }
@@ -33,6 +36,8 @@ export function DishCarousel({
   products,
   categories,
   currency,
+  isLoading = false,
+  isSyncedFromCloud = false,
   onAddToCart,
   onSelectDish
 }: DishCarouselProps) {
@@ -76,7 +81,23 @@ export function DishCarousel({
   }, [isAutoPlaying, isPausedByHover, dishes.length]);
 
   if (dishes.length === 0) {
-    return null;
+    if (!isLoading) return null;
+    return (
+      <div className="dish-carousel-wrapper" data-testid="dish-carousel-loading">
+        <div className="dish-carousel-header">
+          <div className="dish-carousel-heading">
+            <span className="dish-carousel-eyebrow">
+              <Sparkles size={13} />
+              Carrusel 3D · Firestore
+            </span>
+            <h3>Platos principales de hoy</h3>
+          </div>
+        </div>
+        <div className="dish-carousel-loading-box">
+          Cargando fotografías de platos desde Firestore...
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -92,9 +113,9 @@ export function DishCarousel({
         <div className="dish-carousel-heading">
           <span className="dish-carousel-eyebrow">
             <Sparkles size={13} />
-            Vitrina en movimiento
+            {isSyncedFromCloud ? 'Carrusel 3D · Imágenes de Firestore' : 'Carrusel 3D · Vitrina'}
           </span>
-          <h3>Platos irresistibles de hoy</h3>
+          <h3>Platos principales de hoy</h3>
         </div>
 
         <div className="dish-carousel-controls">
@@ -138,7 +159,17 @@ export function DishCarousel({
         className="dish-carousel-stage"
         role="region"
         aria-roledescription="carrusel"
-        aria-label="Carrusel animado de platos"
+        aria-label="Carrusel 3D de platos principales"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            goNext();
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            goPrev();
+          }
+        }}
         onPointerDown={(e) => {
           pointerStartXRef.current = e.clientX;
         }}
@@ -154,9 +185,8 @@ export function DishCarousel({
       >
         {dishes.map((product, index) => {
           const offset = getRelativeCarouselOffset(index, safeIndex, dishes.length);
-          const absOffset = Math.abs(offset);
-          const isVisible = absOffset <= 2 || dishes.length <= 3;
-          if (!isVisible) return null;
+          const transform3D = computeCarouselCard3DTransform(offset, dishes.length);
+          if (!transform3D.isVisible) return null;
 
           const isActive = offset === 0;
           const stockStatus = getProductStockStatus(product);
@@ -165,20 +195,14 @@ export function DishCarousel({
           const isLow = stockStatus === 'low';
           const catName = categoryMap.get(product.categoryId);
 
-          const translateXPercent = offset * 62;
-          const scale = isActive ? 1 : absOffset === 1 ? 0.86 : 0.72;
-          const rotateY = offset === 0 ? 0 : offset > 0 ? -12 : 12;
-          const opacity = isActive ? 1 : absOffset === 1 ? 0.78 : 0.42;
-          const zIndex = 10 - absOffset;
-
           return (
             <article
               key={product.id}
               className={`dish-carousel-card ${isActive ? 'is-active' : 'is-side'}`}
               style={{
-                transform: `translateX(calc(-50% + ${translateXPercent}%)) scale(${scale}) perspective(950px) rotateY(${rotateY}deg)`,
-                opacity,
-                zIndex
+                transform: `translateX(calc(-50% + ${transform3D.translateXPercent}%)) translateZ(${transform3D.translateZPx}px) scale(${transform3D.scale}) rotateY(${transform3D.rotateYDeg}deg)`,
+                opacity: transform3D.opacity,
+                zIndex: transform3D.zIndex
               }}
               aria-hidden={!isActive}
               onClick={() => {
