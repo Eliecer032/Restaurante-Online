@@ -116,6 +116,25 @@ export interface RestaurantSettings {
   tableCount: number;
 }
 
+export interface RestaurantProfile {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  cuisineType: string;
+  logo: string;
+  coverImage: string;
+  address: string;
+  phone: string;
+  whatsapp: string;
+  deliveryCost: number;
+  currency: string;
+  weeklySchedule?: DaySchedule[];
+  active: boolean;
+  isDefault?: boolean;
+  createdAt: number;
+}
+
 export interface FirestoreSyncState {
   isLoading: boolean;
   isSyncedFromCloud: boolean;

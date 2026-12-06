@@ -1,6 +1,6 @@
 import type { Order, OrderStatus } from '../types/models';
+import { DEFAULT_RESTAURANT_ID, getScopedStorageKeys } from './multiRestaurant.ts';
 
-const TRACKED_ORDERS_STORAGE_KEY = 'ro_web_tracked_order_ids';
 const MAX_TRACKED_ORDERS = 12;
 
 export function normalizeOrderLookupQuery(raw: string): string {
@@ -11,10 +11,11 @@ function digitsOnly(raw: string): string {
   return raw.replace(/[^0-9]/g, '');
 }
 
-export function loadTrackedOrderIds(): string[] {
+export function loadTrackedOrderIds(restaurantId: string = DEFAULT_RESTAURANT_ID): string[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(TRACKED_ORDERS_STORAGE_KEY);
+    const key = getScopedStorageKeys(restaurantId).trackedOrderIds;
+    const raw = window.localStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed)
@@ -25,14 +26,19 @@ export function loadTrackedOrderIds(): string[] {
   }
 }
 
-export function saveTrackedOrderId(orderId: string, existing?: string[]): string[] {
+export function saveTrackedOrderId(
+  orderId: string,
+  existing?: string[],
+  restaurantId: string = DEFAULT_RESTAURANT_ID
+): string[] {
   const cleanId = orderId.trim();
-  const base = existing ?? loadTrackedOrderIds();
+  const base = existing ?? loadTrackedOrderIds(restaurantId);
   if (!cleanId) return base;
   const next = [cleanId, ...base.filter((id) => id !== cleanId)].slice(0, MAX_TRACKED_ORDERS);
   if (typeof window !== 'undefined') {
     try {
-      window.localStorage.setItem(TRACKED_ORDERS_STORAGE_KEY, JSON.stringify(next));
+      const key = getScopedStorageKeys(restaurantId).trackedOrderIds;
+      window.localStorage.setItem(key, JSON.stringify(next));
     } catch {
       // Ignore storage errors
     }

@@ -44,6 +44,7 @@ import {
   type Order,
   type OrderStatus,
   type Product,
+  type RestaurantProfile,
   type RestaurantSettings
 } from '../types/models';
 import { filterOrdersByDateRange, formatLocalDateInput } from '../utils/orderFilters';
@@ -77,6 +78,7 @@ import {
   normalizeStock
 } from '../utils/productStock';
 import { formatMoney } from '../utils/whatsapp';
+import { AdminRestaurantsPanel } from './AdminRestaurantsPanel';
 import { AdminSchedulePanel } from './AdminSchedulePanel';
 import { AdminWebPushSettingsSection } from './AdminWebPushSettingsSection';
 import { ImageUploadField } from './ImageUploadField';
@@ -180,6 +182,9 @@ export function AdminPinModal({
 }
 
 interface AdminPanelProps {
+  restaurantId: string;
+  restaurants: RestaurantProfile[];
+  initialTab?: AdminTab;
   products: Product[];
   categories: Category[];
   dailyMenus: DailyMenu[];
@@ -187,12 +192,13 @@ interface AdminPanelProps {
   settings: RestaurantSettings;
   ordersSyncError?: string | null;
   cloudOrdersArrival?: { seq: number; orders: Order[] } | null;
+  onSelectRestaurant: (restaurantId: string) => void;
   onRefreshOrders?: () => Promise<Order[]>;
   onNotify: (msg: string) => void;
   onExit: () => void;
 }
 
-type AdminTab =
+export type AdminTab =
   | 'dashboard'
   | 'orders'
   | 'tables'
@@ -200,12 +206,16 @@ type AdminTab =
   | 'categories'
   | 'daily'
   | 'schedule'
-  | 'settings';
+  | 'settings'
+  | 'restaurants';
 type OrdersSyncStatus = 'ok' | 'syncing' | 'paused' | 'error';
 
 const ORDERS_POLL_SECONDS = 60;
 
 export function AdminPanel({
+  restaurantId,
+  restaurants,
+  initialTab = 'dashboard',
   products,
   categories,
   dailyMenus,
@@ -213,11 +223,12 @@ export function AdminPanel({
   settings,
   ordersSyncError = null,
   cloudOrdersArrival = null,
+  onSelectRestaurant,
   onRefreshOrders,
   onNotify,
   onExit
 }: AdminPanelProps) {
-  const [tab, setTab] = useState<AdminTab>('dashboard');
+  const [tab, setTab] = useState<AdminTab>(initialTab);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
   const [ticketOrderId, setTicketOrderId] = useState<string | null>(null);
@@ -298,6 +309,47 @@ export function AdminPanel({
     pulseId: number;
     isTest?: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    knownOrderIdsRef.current = null;
+    alertedPendingOrderIdsRef.current = null;
+    lastHandledArrivalSeqRef.current = 0;
+    setVisualOrderAlert(null);
+    setUnreadCloudOrdersCount(0);
+    setFreshlyArrivedOrderIds(new Set());
+    setEditingProduct(null);
+    setDetailOrderId(null);
+    setTicketOrderId(null);
+    setSelectedPrintOrderId('');
+    setServiceFilter('all');
+    setSettingsForm(settings);
+    setPaymentsText(settings.payments.join(', '));
+  }, [restaurantId]);
+
+  useEffect(() => {
+    if (dailyMenus[0]) {
+      setDailyForm(dailyMenus[0]);
+    } else {
+      setDailyForm({
+        id: `m_${restaurantId}`,
+        date: new Date().toISOString().slice(0, 10),
+        name: 'Menú del día',
+        image: '',
+        sopa: '',
+        principio: '',
+        proteina: '',
+        acompanamientos: '',
+        ensalada: '',
+        bebida: '',
+        price: 18000,
+        available: true
+      });
+    }
+  }, [restaurantId, dailyMenus]);
 
   useEffect(() => {
     if (tab !== 'settings') {
@@ -450,7 +502,9 @@ export function AdminPanel({
       const prevKnownIds = new Set(knownOrderIdsRef.current ?? ordersRef.current.map((o) => o.id));
 
       try {
-        const freshOrders = onRefreshOrders ? await onRefreshOrders() : await refreshOrdersOnce();
+        const freshOrders = onRefreshOrders
+          ? await onRefreshOrders()
+          : await refreshOrdersOnce(restaurantId);
         const newlyArrived = freshOrders.filter((o) => !prevKnownIds.has(o.id));
         if (newlyArrived.length > 0) {
           notifyAndAlertNewPendingOrders(newlyArrived);
@@ -470,7 +524,7 @@ export function AdminPanel({
         setIsRefreshingOrders(false);
       }
     },
-    [autoRefreshEnabled, notifyAndAlertNewPendingOrders, onNotify, onRefreshOrders]
+    [autoRefreshEnabled, notifyAndAlertNewPendingOrders, onNotify, onRefreshOrders, restaurantId]
   );
 
   const handleToggleSoundAlert = async () => {
@@ -909,23 +963,46 @@ export function AdminPanel({
   return (
     <section className="section">
       <div className="container">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '12px',
-            flexWrap: 'wrap',
-            marginBottom: '16px'
-          }}
-        >
+        <div className="admin-panel-topbar">
           <div>
-            <span className="eyebrow">Administración</span>
-            <h2>Panel de control</h2>
+            <span className="eyebrow">Administración Multi-Restaurante</span>
+            <h2>Panel de control · {settings.name}</h2>
           </div>
-          <button type="button" className="btn btn-ghost" onClick={onExit}>
-            Volver al menú público
-          </button>
+
+          <div className="admin-panel-topbar-actions">
+            <div className="admin-restaurant-switcher">
+              <label htmlFor="admin-active-restaurant-select">Restaurante:</label>
+              <select
+                id="admin-active-restaurant-select"
+                value={restaurantId}
+                onChange={(e) => {
+                  onSelectRestaurant(e.target.value);
+                  const chosen = restaurants.find((r) => r.id === e.target.value);
+                  if (chosen) {
+                    onNotify(`Administrando "${chosen.name}"`);
+                  }
+                }}
+              >
+                {restaurants.map((rest) => (
+                  <option key={rest.id} value={rest.id}>
+                    {rest.name}
+                    {!rest.active ? ' (Oculto)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              className="btn btn-gold btn-sm"
+              onClick={() => setTab('restaurants')}
+            >
+              <Plus size={14} />
+              <span>Restaurantes ({restaurants.length})</span>
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onExit}>
+              Volver al menú público
+            </button>
+          </div>
         </div>
 
         <div
@@ -1148,7 +1225,8 @@ export function AdminPanel({
                           await updateOrderStatus(
                             primaryAlertOrder.id,
                             'CONFIRMADO',
-                            primaryAlertOrder
+                            primaryAlertOrder,
+                            restaurantId
                           );
                           await onRefreshOrders?.();
                           setVisualOrderAlert(null);
@@ -1179,13 +1257,14 @@ export function AdminPanel({
           {(
             [
               ['dashboard', 'Resumen'],
+              ['restaurants', `Restaurantes (${restaurants.length})`],
               ['orders', `Pedidos (${orders.length})`],
               ['tables', `Mesas (${configuredTableCount})`],
               ['products', `Carta (${products.length})`],
               ['categories', 'Categorías'],
               ['daily', 'Menú del día'],
               ['schedule', 'Horarios'],
-              ['settings', 'Restaurante']
+              ['settings', 'Configuración']
             ] as [AdminTab, string][]
           ).map(([key, label]) => (
             <button
@@ -1516,7 +1595,8 @@ export function AdminPanel({
                             await updateOrderStatus(
                               order.id,
                               e.target.value as OrderStatus,
-                              order
+                              order,
+                              restaurantId
                             );
                             await onRefreshOrders?.();
                             onNotify('Estado actualizado');
@@ -1537,7 +1617,7 @@ export function AdminPanel({
                           type="button"
                           className="btn btn-danger-soft btn-sm"
                           onClick={async () => {
-                            await deleteOrder(order.id);
+                            await deleteOrder(order.id, restaurantId);
                             await onRefreshOrders?.();
                             onNotify('Pedido eliminado');
                           }}
@@ -1649,7 +1729,7 @@ export function AdminPanel({
                         type="button"
                         className="btn btn-ghost btn-sm"
                         onClick={async () => {
-                          await toggleProductField(p.id, 'active', !p.active);
+                          await toggleProductField(p.id, 'active', !p.active, restaurantId);
                           onNotify(p.active ? 'Marcado agotado' : 'Plato activo');
                         }}
                       >
@@ -1659,7 +1739,7 @@ export function AdminPanel({
                         type="button"
                         className="btn btn-ghost btn-sm"
                         onClick={async () => {
-                          await toggleProductField(p.id, 'featured', !p.featured);
+                          await toggleProductField(p.id, 'featured', !p.featured, restaurantId);
                           onNotify(p.featured ? 'Quitado de destacados' : 'Plato destacado');
                         }}
                       >
@@ -1669,7 +1749,7 @@ export function AdminPanel({
                         type="button"
                         className="btn btn-danger-soft btn-sm"
                         onClick={async () => {
-                          await deleteProduct(p.id);
+                          await deleteProduct(p.id, restaurantId);
                           onNotify('Plato eliminado');
                         }}
                       >
@@ -1696,7 +1776,7 @@ export function AdminPanel({
                     onSubmit={async (e) => {
                       e.preventDefault();
                       if (!editingProduct.name.trim()) return;
-                      await saveProduct(editingProduct);
+                      await saveProduct(editingProduct, restaurantId);
                       setEditingProduct(null);
                       onNotify('Plato guardado');
                     }}
@@ -1922,11 +2002,14 @@ export function AdminPanel({
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!newCategoryName.trim()) return;
-                await saveCategory({
-                  id: `cat_${Date.now()}`,
-                  name: newCategoryName.trim(),
-                  order: categories.length + 1
-                });
+                await saveCategory(
+                  {
+                    id: `cat_${Date.now()}`,
+                    name: newCategoryName.trim(),
+                    order: categories.length + 1
+                  },
+                  restaurantId
+                );
                 setNewCategoryName('');
                 onNotify('Categoría agregada');
               }}
@@ -1967,7 +2050,7 @@ export function AdminPanel({
                     type="button"
                     className="btn btn-danger-soft btn-sm"
                     onClick={async () => {
-                      await deleteCategory(cat.id);
+                      await deleteCategory(cat.id, restaurantId);
                       onNotify('Categoría eliminada');
                     }}
                   >
@@ -1985,7 +2068,7 @@ export function AdminPanel({
               className="form-grid"
               onSubmit={async (e) => {
                 e.preventDefault();
-                await saveDailyMenu(dailyForm);
+                await saveDailyMenu(dailyForm, restaurantId);
                 onNotify('Menú del día guardado');
               }}
             >
@@ -2067,7 +2150,7 @@ export function AdminPanel({
                     type="button"
                     className="btn btn-danger-soft"
                     onClick={async () => {
-                      await deleteDailyMenu(dailyMenus[0].id);
+                      await deleteDailyMenu(dailyMenus[0].id, restaurantId);
                       onNotify('Menú del día eliminado');
                     }}
                   >
@@ -2082,8 +2165,25 @@ export function AdminPanel({
           </div>
         )}
 
+        {tab === 'restaurants' && (
+          <AdminRestaurantsPanel
+            restaurants={restaurants}
+            activeRestaurantId={restaurantId}
+            onSelectRestaurant={onSelectRestaurant}
+            onPreviewStorefront={(targetId) => {
+              onSelectRestaurant(targetId);
+              onExit();
+            }}
+            onNotify={onNotify}
+          />
+        )}
+
         {tab === 'schedule' && (
-          <AdminSchedulePanel settings={settings} onNotify={onNotify} />
+          <AdminSchedulePanel
+            restaurantId={restaurantId}
+            settings={settings}
+            onNotify={onNotify}
+          />
         )}
 
         {tab === 'settings' && (
@@ -2117,7 +2217,7 @@ export function AdminPanel({
                     .map((s) => s.trim())
                     .filter(Boolean)
                 };
-                await saveSettings(updated);
+                await saveSettings(updated, restaurantId);
                 onNotify('Información del restaurante guardada');
               }}
             >
@@ -2333,13 +2433,13 @@ export function AdminPanel({
         onClose={() => setDetailOrderId(null)}
         onStatusChange={async (orderId, nextStatus) => {
           const target = orders.find((o) => o.id === orderId);
-          await updateOrderStatus(orderId, nextStatus, target);
+          await updateOrderStatus(orderId, nextStatus, target, restaurantId);
           await onRefreshOrders?.();
           onNotify('Estado actualizado');
         }}
         onPrintTicket={(orderId) => setTicketOrderId(orderId)}
         onDeleteOrder={async (orderId) => {
-          await deleteOrder(orderId);
+          await deleteOrder(orderId, restaurantId);
           await onRefreshOrders?.();
           onNotify('Pedido eliminado');
         }}

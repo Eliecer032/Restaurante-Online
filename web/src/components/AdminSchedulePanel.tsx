@@ -12,11 +12,16 @@ import {
 } from '../utils/restaurantSchedule';
 
 interface AdminSchedulePanelProps {
+  restaurantId: string;
   settings: RestaurantSettings;
   onNotify: (msg: string) => void;
 }
 
-export function AdminSchedulePanel({ settings, onNotify }: AdminSchedulePanelProps) {
+export function AdminSchedulePanel({
+  restaurantId,
+  settings,
+  onNotify
+}: AdminSchedulePanelProps) {
   const [schedule, setSchedule] = useState<DaySchedule[]>(() =>
     normalizeWeeklySchedule(settings.weeklySchedule)
   );
@@ -73,11 +78,14 @@ export function AdminSchedulePanel({ settings, onNotify }: AdminSchedulePanelPro
     try {
       const normalized = normalizeWeeklySchedule(schedule);
       const nextHours = formatWeeklyScheduleSummary(normalized);
-      await saveSettings({
-        ...settings,
-        weeklySchedule: normalized,
-        hours: nextHours
-      });
+      await saveSettings(
+        {
+          ...settings,
+          weeklySchedule: normalized,
+          hours: nextHours
+        },
+        restaurantId
+      );
       onNotify('Horarios de apertura y cierre guardados');
     } finally {
       setSaving(false);

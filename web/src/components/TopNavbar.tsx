@@ -1,4 +1,4 @@
-import { ClipboardList, Menu, Phone, ShieldCheck, ShoppingCart, X } from 'lucide-react';
+import { Building2, ClipboardList, Menu, Phone, ShieldCheck, ShoppingCart, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { RestaurantSettings } from '../types/models';
 import { getRestaurantOpenStatus } from '../utils/restaurantSchedule';
@@ -6,21 +6,25 @@ import { buildTelHref } from '../utils/whatsapp';
 
 interface TopNavbarProps {
   settings: RestaurantSettings;
+  restaurantCount?: number;
   cartCount: number;
   activeOrderCount?: number;
   isAdmin: boolean;
   onOpenCart: () => void;
   onOpenOrderStatus: () => void;
+  onOpenDirectory: () => void;
   onToggleAdmin: () => void;
 }
 
 export function TopNavbar({
   settings,
+  restaurantCount = 1,
   cartCount,
   activeOrderCount = 0,
   isAdmin,
   onOpenCart,
   onOpenOrderStatus,
+  onOpenDirectory,
   onToggleAdmin
 }: TopNavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -71,6 +75,7 @@ export function TopNavbar({
           <a href="#inicio">Inicio</a>
           <a href="#menu">Carta</a>
           <a href="#menu-dia">Menú del día</a>
+          <a href="#galeria">Galería</a>
           <a href="#estado-pedido">Mi pedido</a>
           <a href="#nosotros">Nosotros</a>
           <button type="button" onClick={onToggleAdmin}>
@@ -79,6 +84,18 @@ export function TopNavbar({
         </nav>
 
         <div className="nav-actions">
+          {!isAdmin && restaurantCount > 1 && (
+            <button
+              type="button"
+              className="restaurant-nav-btn"
+              onClick={onOpenDirectory}
+              aria-label={`Cambiar de restaurante (${restaurantCount} disponibles)`}
+              title="Explorar restaurantes de la plataforma"
+            >
+              <Building2 size={15} />
+              <span>Restaurantes ({restaurantCount})</span>
+            </button>
+          )}
           {telHref && (
             <a
               href={telHref}
@@ -146,12 +163,28 @@ export function TopNavbar({
           <a href="#menu-dia" onClick={() => setMobileOpen(false)}>
             Menú del día
           </a>
+          <a href="#galeria" onClick={() => setMobileOpen(false)}>
+            Galería del restaurante
+          </a>
           <a href="#estado-pedido" onClick={() => setMobileOpen(false)}>
             Estado de mi pedido
           </a>
           <a href="#nosotros" onClick={() => setMobileOpen(false)}>
             Información del restaurante
           </a>
+          {!isAdmin && restaurantCount > 1 && (
+            <button
+              type="button"
+              className="mobile-call-link"
+              onClick={() => {
+                setMobileOpen(false);
+                onOpenDirectory();
+              }}
+            >
+              <Building2 size={16} />
+              <span>Cambiar de restaurante ({restaurantCount})</span>
+            </button>
+          )}
           {!isAdmin && (
             <button
               type="button"
