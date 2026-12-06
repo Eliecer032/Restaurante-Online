@@ -1,8 +1,16 @@
-import type { RestaurantProfile, RestaurantSettings } from '../types/models';
+import type {
+  DailyMenu,
+  Product,
+  PublishedCatalogEntry,
+  RestaurantProfile,
+  RestaurantSettings
+} from '../types/models';
 
 export const DEFAULT_RESTAURANT_ID = 'default';
+export const DEFAULT_SUPER_ADMIN_PIN = '9999';
 export const RESTAURANTS_STORAGE_KEY = 'ro_web_restaurants';
 export const ACTIVE_RESTAURANT_STORAGE_KEY = 'ro_web_active_restaurant_id';
+export const PLATFORM_PIN_STORAGE_KEY = 'ro_web_super_admin_pin';
 
 export interface ScopedStorageKeys {
   products: string;
@@ -134,6 +142,24 @@ export function readRequestedRestaurantFromUrl(search: string): string | null {
   }
 }
 
+export function readAdminIntentFromUrl(search: string): {
+  restaurantSlug: string | null;
+  openAdmin: boolean;
+} {
+  try {
+    const params = new URLSearchParams(search);
+    const slug = params.get('r') || params.get('restaurant');
+    const adminParam = params.get('admin');
+    const openAdmin = adminParam === '1' || adminParam === 'true';
+    return {
+      restaurantSlug: slug ? slug.trim() : null,
+      openAdmin
+    };
+  } catch {
+    return { restaurantSlug: null, openAdmin: false };
+  }
+}
+
 export function buildRestaurantShareUrl(
   baseHref: string,
   restaurantSlugOrId: string
@@ -142,11 +168,25 @@ export function buildRestaurantShareUrl(
     const url = new URL(baseHref);
     const clean = (restaurantSlugOrId || '').trim();
     url.searchParams.delete('restaurant');
+    url.searchParams.delete('admin');
     if (!clean || clean === DEFAULT_RESTAURANT_ID) {
       url.searchParams.delete('r');
     } else {
       url.searchParams.set('r', clean);
     }
+    return url.toString();
+  } catch {
+    return baseHref;
+  }
+}
+
+export function buildRestaurantAdminLoginUrl(
+  baseHref: string,
+  restaurantSlugOrId: string
+): string {
+  try {
+    const url = new URL(buildRestaurantShareUrl(baseHref, restaurantSlugOrId));
+    url.searchParams.set('admin', '1');
     return url.toString();
   } catch {
     return baseHref;
@@ -173,3 +213,136 @@ export function syncProfileFromSettings(
     weeklySchedule: settings.weeklySchedule ?? profile.weeklySchedule
   };
 }
+
+export function verifyPinMatch(enteredPin: string, expectedPin: string): boolean {
+  const cleanEntered = enteredPin.trim();
+  const cleanExpected = expectedPin.trim();
+  return cleanEntered.length > 0 && cleanExpected.length > 0 && cleanEntered === cleanExpected;
+}
+
+export function selectIsolatedTenantItems<T extends { restaurantId?: string }>(
+  loadedRestaurantId: string,
+  targetRestaurantId: string,
+  items: readonly T[],
+  fallbackItems: readonly T[] = []
+): T[] {
+  const cleanLoaded = normalizeRestaurantId(loadedRestaurantId);
+  const cleanTarget = normalizeRestaurantId(targetRestaurantId);
+  const source = cleanLoaded === cleanTarget ? items : fallbackItems;
+  return source.filter((item) => {
+    if (!item.restaurantId) return true;
+    return normalizeRestaurantId(item.restaurantId) === cleanTarget;
+  });
+}
+
+export interface RestaurantCatalogSnapshot {
+  products: Product[];
+  dailyMenus: DailyMenu[];
+}
+
+export function buildPublishedCatalogEntries(
+  restaurants: readonly RestaurantProfile[],
+  catalogsByRestaurant: Record<string, RestaurantCatalogSnapshot>
+): PublishedCatalogEntry[] {
+  const activeRestaurants = restaurants.filter((r) => r.active);
+  const perRestaurantBuckets: PublishedCatalogEntry[][] = [];
+
+  for (const restaurant of activeRestaurants) {
+    const catalog = catalogsByRestaurant[restaurant.id];
+    if (!catalog) continue;
+
+    const entries: PublishedCatalogEntry[] = [];
+
+    for (const menu of catalog.dailyMenus) {
+      if (!menu.available) continue;
+      const summaryParts = [menu.proteina, menu.sopa, menu.acompanamientos]
+        .map((s) => s.trim())
+        .filter(Boolean);
+      entries.push({
+        key: `${restaurant.id}::daily::${menu.id}`,
+        kind: 'daily_menu',
+        restaurant,
+        title: menu.name,
+        subtitle:
+          summaryParts.join(' · ') ||
+          'Menú completo del día preparado al momento.',
+        image: menu.image.trim() || restaurant.coverImage,
+        price: menu.price,
+        featured: true,
+        dailyMenu: menu
+      });
+    }
+
+    const activeProducts = catalog.products.filter((p) => p.active);
+    const orderedProducts = [
+      ...activeProducts.filter((p) => p.featured),
+      ...activeProducts.filter((p) => !p.featured)
+    ];
+
+    for (const product of orderedProducts) {
+      entries.push({
+        key: `${restaurant.id}::product::${product.id}`,
+        kind: 'product',
+        restaurant,
+        title: product.name,
+        subtitle:
+          product.description.trim() ||
+          product.ingredients.trim() ||
+          'Plato disponible en la carta.',
+        image: product.image.trim() || restaurant.coverImage,
+        price: product.price,
+        featured: Boolean(product.featured),
+        product
+      });
+    }
+
+    if (entries.length > 0) {
+      perRestaurantBuckets.push(entries);
+    }
+  }
+
+  // Round-robin interleave across restaurants so every restaurant's publications appear prominently
+  const interleaved: PublishedCatalogEntry[] = [];
+  const maxBucketLen = perRestaurantBuckets.reduce(
+    (max, bucket) => Math.max(max, bucket.length),
+    0
+  );
+
+  for (let i = 0; i < maxBucketLen; i += 1) {
+    for (const bucket of perRestaurantBuckets) {
+      if (i < bucket.length) {
+        interleaved.push(bucket[i]);
+      }
+    }
+  }
+
+  return interleaved;
+}
+
+export function filterPublishedCatalogEntries(
+  entries: readonly PublishedCatalogEntry[],
+  restaurantFilterId: string,
+  kindFilter: 'all' | 'product' | 'daily_menu',
+  query: string
+): PublishedCatalogEntry[] {
+  const cleanQuery = query.trim().toLowerCase();
+  return entries.filter((entry) => {
+    if (restaurantFilterId !== 'all' && entry.restaurant.id !== restaurantFilterId) {
+      return false;
+    }
+    if (kindFilter !== 'all' && entry.kind !== kindFilter) {
+      return false;
+    }
+    if (!cleanQuery) return true;
+    const haystack = [
+      entry.title,
+      entry.subtitle,
+      entry.restaurant.name,
+      entry.restaurant.cuisineType
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(cleanQuery);
+  });
+}
+

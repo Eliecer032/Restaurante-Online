@@ -19,13 +19,15 @@ interface RestaurantSwitcherStripProps {
   activeRestaurantId: string;
   onSelectRestaurant: (restaurantId: string) => void;
   onOpenDirectory: () => void;
+  onJumpToAllRestaurants?: () => void;
 }
 
 export function RestaurantSwitcherStrip({
   restaurants,
   activeRestaurantId,
   onSelectRestaurant,
-  onOpenDirectory
+  onOpenDirectory,
+  onJumpToAllRestaurants
 }: RestaurantSwitcherStripProps) {
   const activeList = useMemo(
     () => restaurants.filter((r) => r.active),
@@ -43,7 +45,7 @@ export function RestaurantSwitcherStrip({
       <div className="container restaurant-strip-inner">
         <div className="restaurant-strip-heading">
           <Store size={15} />
-          <span>Restaurantes ({activeList.length}):</span>
+          <span>Espacio propio ({activeList.length}):</span>
         </div>
 
         <div className="restaurant-strip-pills" role="tablist" aria-label="Seleccionar restaurante">
@@ -85,14 +87,26 @@ export function RestaurantSwitcherStrip({
           })}
         </div>
 
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm restaurant-strip-all-btn"
-          onClick={onOpenDirectory}
-        >
-          <Building2 size={14} />
-          <span>Ver directorio</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+          {onJumpToAllRestaurants && (
+            <button
+              type="button"
+              className="btn btn-gold btn-sm restaurant-strip-all-btn"
+              onClick={onJumpToAllRestaurants}
+            >
+              <Sparkles size={14} />
+              <span>Todos unidos</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm restaurant-strip-all-btn"
+            onClick={onOpenDirectory}
+          >
+            <Building2 size={14} />
+            <span>Directorio</span>
+          </button>
+        </div>
       </div>
     </section>
   );
@@ -280,7 +294,7 @@ export function RestaurantDirectoryModal({
 
         {onOpenAdminRestaurants && (
           <div className="restaurant-directory-footer">
-            <span>¿Administras un nuevo restaurante en esta plataforma?</span>
+            <span>¿Necesitas crear una nueva cuenta de restaurante o entregar contraseñas?</span>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
@@ -289,7 +303,7 @@ export function RestaurantDirectoryModal({
                 onOpenAdminRestaurants();
               }}
             >
-              Gestionar restaurantes (Admin)
+              Acceso Super Admin
             </button>
           </div>
         )}

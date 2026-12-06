@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AboutSection } from './components/AboutSection';
-import { AdminPanel, AdminPinModal, type AdminTab } from './components/AdminPanel';
+import { AdminPanel, AdminPinModal } from './components/AdminPanel';
 import { BottomCheckoutBar } from './components/BottomCheckoutBar';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutModal } from './components/CheckoutModal';
@@ -11,13 +11,14 @@ import {
 import { DailyMenuSection } from './components/DailyMenuSection';
 import { HeroBanner } from './components/HeroBanner';
 import { MenuSection } from './components/MenuSection';
+import { PublicPublicationsSection } from './components/PublicPublicationsSection';
 import {
   RestaurantDirectoryModal,
   RestaurantSwitcherStrip
 } from './components/RestaurantDirectoryModal';
 import { RestaurantGallerySection } from './components/RestaurantGallerySection';
+import { SuperAdminPanel } from './components/SuperAdminPanel';
 import { TopNavbar } from './components/TopNavbar';
-import { getRestaurantSeedBundle } from './data/defaultRestaurants';
 import { useCart } from './hooks/useCart';
 import {
   createOrder,
@@ -25,6 +26,7 @@ import {
   loadLocalRestaurants,
   refreshOrdersOnce,
   refreshProductsOnce,
+  subscribeAllPublishedCatalogs,
   subscribeCategories,
   subscribeDailyMenus,
   subscribeOrders,
@@ -34,11 +36,13 @@ import {
 } from './services/firestoreService';
 import {
   ORDER_STATUS_META,
+  type AdminSession,
   type Category,
   type DailyMenu,
   type FirestoreSyncState,
   type Order,
   type Product,
+  type PublishedCatalogEntry,
   type RestaurantProfile,
   type RestaurantSettings
 } from './types/models';
@@ -46,8 +50,11 @@ import {
   ACTIVE_RESTAURANT_STORAGE_KEY,
   buildRestaurantShareUrl,
   DEFAULT_RESTAURANT_ID,
+  normalizeRestaurantId,
+  readAdminIntentFromUrl,
   readRequestedRestaurantFromUrl,
   resolveRestaurantFromList,
+  selectIsolatedTenantItems,
   syncProfileFromSettings
 } from './utils/multiRestaurant';
 import {
@@ -56,6 +63,28 @@ import {
   saveTrackedOrderId
 } from './utils/orderLookup';
 import { buildOrderMessage, openWhatsApp } from './utils/whatsapp';
+
+interface ScopedRestaurantSnapshot {
+  restaurantId: string;
+  products: Product[];
+  categories: Category[];
+  dailyMenus: DailyMenu[];
+  orders: Order[];
+  settings: RestaurantSettings;
+}
+
+function buildInitialScopedSnapshot(restaurantId: string): ScopedRestaurantSnapshot {
+  const cleanId = normalizeRestaurantId(restaurantId);
+  const initial = getScopedInitialState(cleanId);
+  return {
+    restaurantId: cleanId,
+    products: initial.products(),
+    categories: initial.categories(),
+    dailyMenus: initial.dailyMenus(),
+    orders: initial.orders(),
+    settings: initial.settings()
+  };
+}
 
 function resolveInitialRestaurantId(): string {
   const initialList = loadLocalRestaurants();
@@ -82,22 +111,31 @@ export function App() {
   const [activeRestaurantId, setActiveRestaurantId] = useState<string>(() =>
     resolveInitialRestaurantId()
   );
-  const [adminOpen, setAdminOpen] = useState(false);
-  const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('dashboard');
+  const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
   const [directoryOpen, setDirectoryOpen] = useState(false);
-  const [pinModalOpen, setPinModalOpen] = useState(false);
-  const [pendingAdminTab, setPendingAdminTab] = useState<AdminTab>('dashboard');
+  const [pinModalOpen, setPinModalOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? readAdminIntentFromUrl(window.location.search).openAdmin
+      : false
+  );
+  const [pinModalMode, setPinModalMode] = useState<'restaurant' | 'super_admin'>('restaurant');
 
-  const initialSeed = useMemo(
-    () => getScopedInitialState(activeRestaurantId),
-    [activeRestaurantId]
+  // Strict single-source tenant ID: when a restaurant admin is authenticated,
+  // all subscriptions and data snapshots lock onto their authenticated restaurantId.
+  const effectiveRestaurantId = useMemo(
+    () =>
+      adminSession?.role === 'restaurant'
+        ? normalizeRestaurantId(adminSession.restaurantId)
+        : normalizeRestaurantId(activeRestaurantId),
+    [adminSession, activeRestaurantId]
   );
 
-  const [products, setProducts] = useState<Product[]>(() => initialSeed.products());
-  const [categories, setCategories] = useState<Category[]>(() => initialSeed.categories());
-  const [dailyMenus, setDailyMenus] = useState<DailyMenu[]>(() => initialSeed.dailyMenus());
-  const [orders, setOrders] = useState<Order[]>(() => initialSeed.orders());
-  const [settings, setSettings] = useState<RestaurantSettings>(() => initialSeed.settings());
+  const [scopedSnapshot, setScopedSnapshot] = useState<ScopedRestaurantSnapshot>(() =>
+    buildInitialScopedSnapshot(effectiveRestaurantId)
+  );
+  const [publishedCatalogEntries, setPublishedCatalogEntries] = useState<
+    PublishedCatalogEntry[]
+  >([]);
   const [syncState, setSyncState] = useState<FirestoreSyncState>({
     isLoading: true,
     isSyncedFromCloud: false,
@@ -108,17 +146,19 @@ export function App() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [trackingModalOpen, setTrackingModalOpen] = useState(false);
   const [trackedOrderIds, setTrackedOrderIds] = useState<string[]>(() =>
-    loadTrackedOrderIds(activeRestaurantId)
+    loadTrackedOrderIds(effectiveRestaurantId)
   );
   const [selectedTrackedOrderId, setSelectedTrackedOrderId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [ordersSyncError, setOrdersSyncError] = useState<string | null>(null);
   const [cloudOrdersArrival, setCloudOrdersArrival] = useState<{
+    restaurantId: string;
     seq: number;
     orders: Order[];
   } | null>(null);
 
   const cart = useCart(activeRestaurantId);
+  const isInAdminArea = adminSession !== null;
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -142,15 +182,15 @@ export function App() {
   useEffect(() => {
     if (restaurants.length === 0) return;
     const exists = restaurants.some(
-      (r) => r.id === activeRestaurantId && (adminOpen || r.active)
+      (r) => r.id === activeRestaurantId && (isInAdminArea || r.active)
     );
     if (!exists) {
-      const fallback = resolveRestaurantFromList(restaurants, null, adminOpen);
+      const fallback = resolveRestaurantFromList(restaurants, null, isInAdminArea);
       if (fallback && fallback.id !== activeRestaurantId) {
         setActiveRestaurantId(fallback.id);
       }
     }
-  }, [restaurants, activeRestaurantId, adminOpen]);
+  }, [restaurants, activeRestaurantId, isInAdminArea]);
 
   // Persist active restaurant choice & sync URL ?r=<slug>
   useEffect(() => {
@@ -170,21 +210,14 @@ export function App() {
     }
   }, [activeRestaurantId, restaurants]);
 
-  // Keep document title reflective of active restaurant
+  // Subscribe atomically to Firestore collections scoped strictly to effectiveRestaurantId.
+  // Stale snapshots from any other restaurantId are discarded before updating state.
   useEffect(() => {
-    if (typeof document === 'undefined') return;
-    document.title = settings.name || 'Restaurante Online';
-  }, [settings.name]);
+    let cancelled = false;
+    const targetId = effectiveRestaurantId;
 
-  // Load scoped state immediately when switching restaurants & subscribe to Firestore
-  useEffect(() => {
-    const scopedInitial = getScopedInitialState(activeRestaurantId);
-    setProducts(scopedInitial.products());
-    setCategories(scopedInitial.categories());
-    setDailyMenus(scopedInitial.dailyMenus());
-    setOrders(scopedInitial.orders());
-    setSettings(scopedInitial.settings());
-    setTrackedOrderIds(loadTrackedOrderIds(activeRestaurantId));
+    setScopedSnapshot(buildInitialScopedSnapshot(targetId));
+    setTrackedOrderIds(loadTrackedOrderIds(targetId));
     setSelectedTrackedOrderId(null);
     setCloudOrdersArrival(null);
     setOrdersSyncError(null);
@@ -199,7 +232,11 @@ export function App() {
 
     const unsubProducts = subscribeProducts(
       (list, fromCloud) => {
-        setProducts(list);
+        if (cancelled) return;
+        const isolated = selectIsolatedTenantItems(targetId, targetId, list);
+        setScopedSnapshot((prev) =>
+          prev.restaurantId === targetId ? { ...prev, products: isolated } : prev
+        );
         setSyncState({
           isLoading: false,
           isSyncedFromCloud: fromCloud,
@@ -207,49 +244,187 @@ export function App() {
         });
       },
       (err) => {
+        if (cancelled) return;
         setSyncState({
           isLoading: false,
           isSyncedFromCloud: false,
           errorMessage: err
         });
       },
-      activeRestaurantId
+      targetId
     );
-    const unsubCategories = subscribeCategories(setCategories, activeRestaurantId);
-    const unsubMenus = subscribeDailyMenus(setDailyMenus, activeRestaurantId);
+
+    const unsubCategories = subscribeCategories((list) => {
+      if (cancelled) return;
+      const isolated = selectIsolatedTenantItems(targetId, targetId, list);
+      setScopedSnapshot((prev) =>
+        prev.restaurantId === targetId ? { ...prev, categories: isolated } : prev
+      );
+    }, targetId);
+
+    const unsubMenus = subscribeDailyMenus((list) => {
+      if (cancelled) return;
+      const isolated = selectIsolatedTenantItems(targetId, targetId, list);
+      setScopedSnapshot((prev) =>
+        prev.restaurantId === targetId ? { ...prev, dailyMenus: isolated } : prev
+      );
+    }, targetId);
+
     const unsubOrders = subscribeOrders(
       (list, newlyAdded) => {
-        setOrders(list);
+        if (cancelled) return;
+        const isolatedOrders = selectIsolatedTenantItems(targetId, targetId, list);
+        setScopedSnapshot((prev) =>
+          prev.restaurantId === targetId ? { ...prev, orders: isolatedOrders } : prev
+        );
         setOrdersSyncError(null);
         if (newlyAdded && newlyAdded.length > 0) {
-          setCloudOrdersArrival((prev) => ({
-            seq: (prev?.seq ?? 0) + 1,
-            orders: newlyAdded
-          }));
+          const isolatedArrival = selectIsolatedTenantItems(
+            targetId,
+            targetId,
+            newlyAdded
+          );
+          if (isolatedArrival.length > 0) {
+            setCloudOrdersArrival((prev) => ({
+              restaurantId: targetId,
+              seq: (prev?.restaurantId === targetId ? prev.seq : 0) + 1,
+              orders: isolatedArrival
+            }));
+          }
         }
       },
       (err) => {
+        if (cancelled) return;
         setOrdersSyncError(err);
       },
-      activeRestaurantId
+      targetId
     );
-    const unsubSettings = subscribeSettings(setSettings, activeRestaurantId);
+
+    const unsubSettings = subscribeSettings((nextSettings) => {
+      if (cancelled) return;
+      setScopedSnapshot((prev) =>
+        prev.restaurantId === targetId ? { ...prev, settings: nextSettings } : prev
+      );
+    }, targetId);
 
     return () => {
+      cancelled = true;
       unsubProducts();
       unsubCategories();
       unsubMenus();
       unsubOrders();
       unsubSettings();
     };
-  }, [activeRestaurantId]);
+  }, [effectiveRestaurantId]);
 
-  // Keep the directory profile synced with live settings changes (especially for default root settings)
+  // Synchronously resolve isolated storefront data for effectiveRestaurantId
+  // so a restaurant switch never leaks a previous restaurant's items on render.
+  const currentScopedData = useMemo(() => {
+    const fallback = getScopedInitialState(effectiveRestaurantId);
+    return {
+      products: selectIsolatedTenantItems(
+        scopedSnapshot.restaurantId,
+        effectiveRestaurantId,
+        scopedSnapshot.products,
+        fallback.products()
+      ),
+      categories: selectIsolatedTenantItems(
+        scopedSnapshot.restaurantId,
+        effectiveRestaurantId,
+        scopedSnapshot.categories,
+        fallback.categories()
+      ),
+      dailyMenus: selectIsolatedTenantItems(
+        scopedSnapshot.restaurantId,
+        effectiveRestaurantId,
+        scopedSnapshot.dailyMenus,
+        fallback.dailyMenus()
+      ),
+      orders: selectIsolatedTenantItems(
+        scopedSnapshot.restaurantId,
+        effectiveRestaurantId,
+        scopedSnapshot.orders,
+        fallback.orders()
+      ),
+      settings:
+        normalizeRestaurantId(scopedSnapshot.restaurantId) === effectiveRestaurantId
+          ? scopedSnapshot.settings
+          : fallback.settings()
+    };
+  }, [scopedSnapshot, effectiveRestaurantId]);
+
+  const { products, categories, dailyMenus, orders, settings } = currentScopedData;
+
+  // Strictly isolate AdminPanel dataset by authenticated adminSession.restaurantId
+  const isolatedAdminData = useMemo(() => {
+    if (adminSession?.role !== 'restaurant') return null;
+    const authId = normalizeRestaurantId(adminSession.restaurantId);
+    const fallback = getScopedInitialState(authId);
+
+    return {
+      restaurantId: authId,
+      products: selectIsolatedTenantItems(
+        scopedSnapshot.restaurantId,
+        authId,
+        scopedSnapshot.products,
+        fallback.products()
+      ),
+      categories: selectIsolatedTenantItems(
+        scopedSnapshot.restaurantId,
+        authId,
+        scopedSnapshot.categories,
+        fallback.categories()
+      ),
+      dailyMenus: selectIsolatedTenantItems(
+        scopedSnapshot.restaurantId,
+        authId,
+        scopedSnapshot.dailyMenus,
+        fallback.dailyMenus()
+      ),
+      orders: selectIsolatedTenantItems(
+        scopedSnapshot.restaurantId,
+        authId,
+        scopedSnapshot.orders,
+        fallback.orders()
+      ),
+      settings:
+        normalizeRestaurantId(scopedSnapshot.restaurantId) === authId
+          ? scopedSnapshot.settings
+          : fallback.settings(),
+      cloudArrival:
+        cloudOrdersArrival && cloudOrdersArrival.restaurantId === authId
+          ? { seq: cloudOrdersArrival.seq, orders: cloudOrdersArrival.orders }
+          : null
+    };
+  }, [adminSession, scopedSnapshot, cloudOrdersArrival]);
+
+  // Keep document title reflective of active session/restaurant
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (adminSession?.role === 'super_admin') {
+      document.title = 'Super Admin · Plataforma de Restaurantes';
+    } else {
+      document.title = settings.name || 'Restaurante Online';
+    }
+  }, [settings.name, adminSession]);
+
+  // Keep the directory profile synced with live settings changes
   const displayRestaurants = useMemo(() => {
     return restaurants.map((profile) =>
-      profile.id === activeRestaurantId ? syncProfileFromSettings(profile, settings) : profile
+      profile.id === effectiveRestaurantId
+        ? syncProfileFromSettings(profile, settings)
+        : profile
     );
-  }, [restaurants, activeRestaurantId, settings]);
+  }, [restaurants, effectiveRestaurantId, settings]);
+
+  // Subscribe to all active restaurants' published dishes & daily menus for the public showcase
+  useEffect(() => {
+    const unsubAllCatalogs = subscribeAllPublishedCatalogs(
+      displayRestaurants,
+      setPublishedCatalogEntries
+    );
+    return () => unsubAllCatalogs();
+  }, [displayRestaurants]);
 
   const activeRestaurantsCount = useMemo(
     () => displayRestaurants.filter((r) => r.active).length,
@@ -266,18 +441,24 @@ export function App() {
       if (nextId === activeRestaurantId) return;
       const target = restaurants.find((r) => r.id === nextId);
       setActiveRestaurantId(nextId);
-      if (target && !adminOpen) {
+      if (target && !isInAdminArea) {
         notify(`Cambiaste a "${target.name}"`);
       }
     },
-    [activeRestaurantId, adminOpen, notify, restaurants]
+    [activeRestaurantId, isInAdminArea, notify, restaurants]
   );
 
   const handleRefresh = async () => {
+    const targetId = effectiveRestaurantId;
     setSyncState((prev) => ({ ...prev, isLoading: true, errorMessage: null }));
     try {
-      const fresh = await refreshProductsOnce(activeRestaurantId);
-      if (fresh) setProducts(fresh);
+      const fresh = await refreshProductsOnce(targetId);
+      if (fresh) {
+        const isolated = selectIsolatedTenantItems(targetId, targetId, fresh);
+        setScopedSnapshot((prev) =>
+          prev.restaurantId === targetId ? { ...prev, products: isolated } : prev
+        );
+      }
       setSyncState({ isLoading: false, isSyncedFromCloud: true, errorMessage: null });
       notify('Carta actualizada');
     } catch (err) {
@@ -290,12 +471,14 @@ export function App() {
   };
 
   const handleRefreshOrders = useCallback(async (): Promise<Order[]> => {
-    const fresh = await refreshOrdersOnce(activeRestaurantId);
-    setOrders(fresh);
-    return fresh;
-  }, [activeRestaurantId]);
-
-  const defaultPinFallback = getRestaurantSeedBundle(DEFAULT_RESTAURANT_ID).settings.adminPin;
+    const targetId = effectiveRestaurantId;
+    const fresh = await refreshOrdersOnce(targetId);
+    const isolated = selectIsolatedTenantItems(targetId, targetId, fresh);
+    setScopedSnapshot((prev) =>
+      prev.restaurantId === targetId ? { ...prev, orders: isolated } : prev
+    );
+    return isolated;
+  }, [effectiveRestaurantId]);
 
   return (
     <>
@@ -304,15 +487,16 @@ export function App() {
         restaurantCount={activeRestaurantsCount}
         cartCount={cart.itemCount}
         activeOrderCount={activeTrackedOrders.length}
-        isAdmin={adminOpen}
+        isAdmin={isInAdminArea}
+        adminRole={adminSession?.role ?? null}
         onOpenCart={() => setCartOpen(true)}
         onOpenOrderStatus={() => setTrackingModalOpen(true)}
         onOpenDirectory={() => setDirectoryOpen(true)}
         onToggleAdmin={() => {
-          if (adminOpen) {
-            setAdminOpen(false);
+          if (adminSession) {
+            setAdminSession(null);
           } else {
-            setPendingAdminTab('dashboard');
+            setPinModalMode('restaurant');
             setPinModalOpen(true);
           }
         }}
@@ -321,22 +505,30 @@ export function App() {
       {toast && <div className="toast">{toast}</div>}
 
       <main>
-        {adminOpen ? (
-          <AdminPanel
-            restaurantId={activeRestaurantId}
+        {adminSession?.role === 'super_admin' ? (
+          <SuperAdminPanel
             restaurants={displayRestaurants}
-            initialTab={adminInitialTab}
-            products={products}
-            categories={categories}
-            dailyMenus={dailyMenus}
-            orders={orders}
-            settings={settings}
+            onPreviewStorefront={(targetId) => {
+              setActiveRestaurantId(targetId);
+              setAdminSession(null);
+            }}
+            onNotify={notify}
+            onExit={() => setAdminSession(null)}
+          />
+        ) : isolatedAdminData ? (
+          <AdminPanel
+            key={isolatedAdminData.restaurantId}
+            restaurantId={isolatedAdminData.restaurantId}
+            products={isolatedAdminData.products}
+            categories={isolatedAdminData.categories}
+            dailyMenus={isolatedAdminData.dailyMenus}
+            orders={isolatedAdminData.orders}
+            settings={isolatedAdminData.settings}
             ordersSyncError={ordersSyncError}
-            cloudOrdersArrival={cloudOrdersArrival}
-            onSelectRestaurant={handleSelectRestaurant}
+            cloudOrdersArrival={isolatedAdminData.cloudArrival}
             onRefreshOrders={handleRefreshOrders}
             onNotify={notify}
-            onExit={() => setAdminOpen(false)}
+            onExit={() => setAdminSession(null)}
           />
         ) : (
           <>
@@ -345,8 +537,13 @@ export function App() {
               activeRestaurantId={activeRestaurantId}
               onSelectRestaurant={handleSelectRestaurant}
               onOpenDirectory={() => setDirectoryOpen(true)}
+              onJumpToAllRestaurants={() =>
+                document
+                  .getElementById('publicaciones')
+                  ?.scrollIntoView({ behavior: 'smooth' })
+              }
             />
-            <HeroBanner settings={settings} />
+            <HeroBanner key={`hero_${activeRestaurantId}`} settings={settings} />
             {latestActiveTrackedOrder && (
               <div className="container" style={{ marginTop: '18px' }}>
                 <div className="client-live-banner" role="status">
@@ -380,9 +577,11 @@ export function App() {
               </div>
             )}
             <MenuSection
+              key={`menu_${activeRestaurantId}`}
               products={products}
               categories={categories}
               currency={settings.currency}
+              restaurantName={settings.name}
               syncState={syncState}
               onRefresh={handleRefresh}
               onAddToCart={(product, qty = 1) => {
@@ -390,7 +589,31 @@ export function App() {
                 notify(`${product.name} agregado al pedido`);
               }}
             />
-            <DailyMenuSection dailyMenus={dailyMenus} settings={settings} />
+            <DailyMenuSection
+              key={`daily_${activeRestaurantId}`}
+              dailyMenus={dailyMenus}
+              settings={settings}
+            />
+            <PublicPublicationsSection
+              entries={publishedCatalogEntries}
+              restaurants={displayRestaurants}
+              activeRestaurantId={activeRestaurantId}
+              onSelectRestaurantAndMenu={(targetId, kind) => {
+                if (targetId !== activeRestaurantId) {
+                  handleSelectRestaurant(targetId);
+                }
+                const targetSectionId = kind === 'daily_menu' ? 'menu-dia' : 'menu';
+                window.setTimeout(() => {
+                  document
+                    .getElementById(targetSectionId)
+                    ?.scrollIntoView({ behavior: 'smooth' });
+                }, 120);
+              }}
+              onAddActiveProductToCart={(product) => {
+                cart.addToCart(product, 1);
+                notify(`${product.name} agregado al pedido`);
+              }}
+            />
             <ClientOrderTrackingSection
               orders={orders}
               trackedOrderIds={trackedOrderIds}
@@ -400,6 +623,7 @@ export function App() {
               onRefreshOrders={handleRefreshOrders}
             />
             <RestaurantGallerySection
+              key={`gallery_${activeRestaurantId}`}
               products={products}
               settings={settings}
               onAddToCart={(product, qty = 1) => {
@@ -407,12 +631,12 @@ export function App() {
                 notify(`${product.name} agregado al pedido`);
               }}
             />
-            <AboutSection settings={settings} />
+            <AboutSection key={`about_${activeRestaurantId}`} settings={settings} />
           </>
         )}
       </main>
 
-      {!adminOpen && (
+      {!isInAdminArea && (
         <BottomCheckoutBar
           itemCount={cart.itemCount}
           totalAmount={cart.totalAmount}
@@ -444,17 +668,22 @@ export function App() {
         orders={orders}
         onClose={() => setCheckoutOpen(false)}
         onSubmitOrder={async (payload) => {
+          const targetId = activeRestaurantId;
           const order = await createOrder(
             {
               ...payload,
               cartItems: cart.items,
               deliveryCost: settings.deliveryCost
             },
-            activeRestaurantId
+            targetId
           );
-          setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
+          setScopedSnapshot((prev) =>
+            prev.restaurantId === targetId
+              ? { ...prev, orders: [order, ...prev.orders.filter((o) => o.id !== order.id)] }
+              : prev
+          );
           setTrackedOrderIds((prev) =>
-            saveTrackedOrderId(order.id, prev, activeRestaurantId)
+            saveTrackedOrderId(order.id, prev, targetId)
           );
           setSelectedTrackedOrderId(order.id);
           openWhatsApp(
@@ -486,19 +715,26 @@ export function App() {
         onClose={() => setDirectoryOpen(false)}
         onSelectRestaurant={handleSelectRestaurant}
         onOpenAdminRestaurants={() => {
-          setPendingAdminTab('restaurants');
+          setPinModalMode('super_admin');
           setPinModalOpen(true);
         }}
       />
 
       <AdminPinModal
         open={pinModalOpen}
-        configuredPin={settings.adminPin || defaultPinFallback}
+        restaurants={displayRestaurants}
+        defaultRestaurantId={activeRestaurantId}
+        initialMode={pinModalMode}
         onClose={() => setPinModalOpen(false)}
-        onSuccess={() => {
+        onSuccess={(session) => {
           setPinModalOpen(false);
-          setAdminInitialTab(pendingAdminTab);
-          setAdminOpen(true);
+          if (session.role === 'restaurant') {
+            const authRestaurantId = normalizeRestaurantId(session.restaurantId);
+            setActiveRestaurantId(authRestaurantId);
+            setAdminSession({ role: 'restaurant', restaurantId: authRestaurantId });
+          } else {
+            setAdminSession(session);
+          }
         }}
       />
     </>

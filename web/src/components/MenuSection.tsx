@@ -16,6 +16,7 @@ import { formatMoney } from '../utils/whatsapp';
 import { DishCarousel } from './DishCarousel';
 
 interface MenuSectionProps {
+  restaurantName?: string;
   products: Product[];
   categories: Category[];
   currency: string;
@@ -25,6 +26,7 @@ interface MenuSectionProps {
 }
 
 export function MenuSection({
+  restaurantName,
   products,
   categories,
   currency,
@@ -105,9 +107,14 @@ export function MenuSection({
         />
 
         <div className="section-header" style={{ marginTop: '24px' }}>
-          <span className="eyebrow">Carta en línea</span>
-          <h2>Platos del menú</h2>
-          <p>Explora nuestros platos con fotografías, ingredientes y precios actualizados.</p>
+          <span className="eyebrow">
+            {restaurantName ? `Espacio independiente · ${restaurantName}` : 'Carta en línea'}
+          </span>
+          <h2>{restaurantName ? `Platos de ${restaurantName}` : 'Platos del menú'}</h2>
+          <p>
+            Carta exclusiva de {restaurantName || 'este restaurante'} sin interferencia de otros
+            locales, con fotografías, ingredientes y precios actualizados.
+          </p>
         </div>
 
         <div className="menu-toolbar">

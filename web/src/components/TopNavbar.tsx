@@ -10,6 +10,7 @@ interface TopNavbarProps {
   cartCount: number;
   activeOrderCount?: number;
   isAdmin: boolean;
+  adminRole?: 'restaurant' | 'super_admin' | null;
   onOpenCart: () => void;
   onOpenOrderStatus: () => void;
   onOpenDirectory: () => void;
@@ -22,6 +23,7 @@ export function TopNavbar({
   cartCount,
   activeOrderCount = 0,
   isAdmin,
+  adminRole = null,
   onOpenCart,
   onOpenOrderStatus,
   onOpenDirectory,
@@ -66,7 +68,13 @@ export function TopNavbar({
                   <span>{openStatus.badgeLabel}</span>
                 </span>
               </div>
-              <small>{isAdmin ? 'Panel administrativo' : settings.tagline}</small>
+              <small>
+                {adminRole === 'super_admin'
+                  ? 'Super Admin · Plataforma'
+                  : isAdmin
+                  ? 'Panel privado del restaurante'
+                  : settings.tagline}
+              </small>
             </div>
           </a>
         </div>
@@ -75,11 +83,12 @@ export function TopNavbar({
           <a href="#inicio">Inicio</a>
           <a href="#menu">Carta</a>
           <a href="#menu-dia">Menú del día</a>
+          <a href="#publicaciones">Publicaciones</a>
           <a href="#galeria">Galería</a>
           <a href="#estado-pedido">Mi pedido</a>
           <a href="#nosotros">Nosotros</a>
           <button type="button" onClick={onToggleAdmin}>
-            {isAdmin ? 'Ver tienda' : 'Admin'}
+            {isAdmin ? 'Salir' : 'Admin'}
           </button>
         </nav>
 
@@ -162,6 +171,9 @@ export function TopNavbar({
           </a>
           <a href="#menu-dia" onClick={() => setMobileOpen(false)}>
             Menú del día
+          </a>
+          <a href="#publicaciones" onClick={() => setMobileOpen(false)}>
+            Publicaciones de todos
           </a>
           <a href="#galeria" onClick={() => setMobileOpen(false)}>
             Galería del restaurante

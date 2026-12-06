@@ -101,5 +101,11 @@ service cloud.firestore {
         allow delete: if true;
       }
     }
+
+    match /platform/{docId} {
+      allow read: if true;
+      allow write: if request.resource.data.superAdminPin is string &&
+                      request.resource.data.superAdminPin.size() >= 4;
+    }
   }
 }

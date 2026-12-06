@@ -1,4 +1,4 @@
-import { MessageCircle } from 'lucide-react';
+import { Calendar, MessageCircle } from 'lucide-react';
 import type { DailyMenu, RestaurantSettings } from '../types/models';
 import { buildDailyMenuMessage, formatMoney, openWhatsApp } from '../utils/whatsapp';
 
@@ -8,8 +8,29 @@ interface DailyMenuSectionProps {
 }
 
 export function DailyMenuSection({ dailyMenus, settings }: DailyMenuSectionProps) {
-  const menu = dailyMenus[0];
-  if (!menu) return null;
+  const menu = dailyMenus.find((m) => m.available) ?? dailyMenus[0] ?? null;
+
+  if (!menu) {
+    return (
+      <section id="menu-dia" className="section">
+        <div className="container">
+          <div className="section-header">
+            <span className="eyebrow">Espacio independiente · {settings.name}</span>
+            <h2>Menú del día de {settings.name}</h2>
+            <p>Almuerzos exclusivos preparados por este restaurante.</p>
+          </div>
+          <div className="empty-orders-card">
+            <Calendar size={28} color="#ea580c" />
+            <strong>{settings.name} aún no ha publicado su menú del día</strong>
+            <span style={{ fontSize: '0.84rem', color: '#6d5c50' }}>
+              Cada restaurante publica su propio menú del día desde su panel administrativo sin
+              mezclarse con el de otros locales.
+            </span>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   const courses = [
     { label: '🍲 Sopa', value: menu.sopa },
@@ -24,9 +45,9 @@ export function DailyMenuSection({ dailyMenus, settings }: DailyMenuSectionProps
     <section id="menu-dia" className="section">
       <div className="container">
         <div className="section-header">
-          <span className="eyebrow">Todos los días</span>
-          <h2>Menú del día</h2>
-          <p>Almuerzos completos con el auténtico sabor de casa.</p>
+          <span className="eyebrow">Espacio independiente · {settings.name}</span>
+          <h2>Menú del día de {settings.name}</h2>
+          <p>Almuerzo completo publicado exclusivamente por {settings.name}.</p>
         </div>
 
         <div className="daily-card">

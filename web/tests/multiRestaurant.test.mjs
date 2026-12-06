@@ -146,3 +146,156 @@ test('filterRestaurants filters by query and active status and syncProfileFromSe
   assert.equal(updated.coverImage, 'https://img/hero.jpg');
   assert.equal(updated.deliveryCost, 8500);
 });
+
+import {
+  buildPublishedCatalogEntries,
+  buildRestaurantAdminLoginUrl,
+  filterPublishedCatalogEntries,
+  readAdminIntentFromUrl,
+  selectIsolatedTenantItems,
+  verifyPinMatch
+} from '../src/utils/multiRestaurant.ts';
+
+test('admin login URL helpers and PIN verification behave accurately', () => {
+  assert.equal(verifyPinMatch(' 4521 ', '4521'), true);
+  assert.equal(verifyPinMatch('', ''), false);
+  assert.equal(verifyPinMatch('2398', ''), false);
+  assert.equal(verifyPinMatch('1234', '4521'), false);
+
+  const loginUrl = buildRestaurantAdminLoginUrl(
+    'https://ejemplo.com/app/',
+    'parrilla-brasa'
+  );
+  assert.equal(loginUrl, 'https://ejemplo.com/app/?r=parrilla-brasa&admin=1');
+
+  const intent = readAdminIntentFromUrl('?r=parrilla-brasa&admin=1');
+  assert.deepEqual(intent, { restaurantSlug: 'parrilla-brasa', openAdmin: true });
+});
+
+test('selectIsolatedTenantItems isolates products, orders, and menus strictly by restaurantId', () => {
+  const mixedOrders = [
+    { id: 'o1', restaurantId: 'parrilla-brasa', code: '1001', total: 50000 },
+    { id: 'o2', restaurantId: 'default', code: '1002', total: 30000 },
+    { id: 'o3', restaurantId: 'trattoria-sole', code: '1003', total: 42000 }
+  ];
+
+  const onlyParrilla = selectIsolatedTenantItems('parrilla-brasa', 'parrilla-brasa', mixedOrders);
+  assert.deepEqual(
+    onlyParrilla.map((o) => o.id),
+    ['o1']
+  );
+
+  // If loaded snapshot still belongs to 'default', never leak default records into 'parrilla-brasa'
+  const safeDuringSwitch = selectIsolatedTenantItems(
+    'default',
+    'parrilla-brasa',
+    [{ id: 'd1', restaurantId: 'default', code: '9999', total: 90000 }],
+    [{ id: 'p1', restaurantId: 'parrilla-brasa', code: '4102', total: 24000 }]
+  );
+  assert.deepEqual(
+    safeDuringSwitch.map((o) => o.id),
+    ['p1']
+  );
+
+  // If no matching fallback, return empty rather than cross-restaurant leakage
+  const safeEmpty = selectIsolatedTenantItems('default', 'trattoria-sole', mixedOrders);
+  assert.equal(safeEmpty.length, 0);
+});
+
+test('buildPublishedCatalogEntries interleaves active restaurant publications and hides inactive ones', () => {
+  const entries = buildPublishedCatalogEntries(sampleRestaurants, {
+    default: {
+      products: [
+        {
+          id: 'd1',
+          name: 'Lomo Casa',
+          categoryId: 'c1',
+          price: 42000,
+          description: 'Corte suave',
+          ingredients: '',
+          image: 'https://img/lomo.jpg',
+          active: true,
+          featured: true
+        },
+        {
+          id: 'd2',
+          name: 'Oculto',
+          categoryId: 'c1',
+          price: 10000,
+          description: '',
+          ingredients: '',
+          image: '',
+          active: false,
+          featured: true
+        }
+      ],
+      dailyMenus: []
+    },
+    'parrilla-brasa': {
+      products: [
+        {
+          id: 'b1',
+          name: 'Bife Chorizo',
+          categoryId: 'c2',
+          price: 54000,
+          description: 'A la brasa',
+          ingredients: '',
+          image: 'https://img/bife.jpg',
+          active: true,
+          featured: true
+        }
+      ],
+      dailyMenus: [
+        {
+          id: 'm1',
+          date: '2026-12-06',
+          name: 'Almuerzo Parrillero',
+          image: '',
+          sopa: 'Consomé',
+          principio: '',
+          proteina: 'Punta de anca',
+          acompanamientos: '',
+          ensalada: '',
+          bebida: '',
+          price: 24000,
+          available: true
+        }
+      ]
+    },
+    'sushi-oculto': {
+      products: [
+        {
+          id: 's1',
+          name: 'Roll oculto',
+          categoryId: 'c3',
+          price: 30000,
+          description: '',
+          ingredients: '',
+          image: '',
+          active: true,
+          featured: true
+        }
+      ],
+      dailyMenus: []
+    }
+  });
+
+  // Inactive restaurant sushi-oculto and inactive dish Oculto must be excluded
+  assert.equal(entries.some((e) => e.restaurant.id === 'sushi-oculto'), false);
+  assert.equal(entries.some((e) => e.title === 'Oculto'), false);
+  assert.equal(entries.length, 3);
+
+  // Interleaved: default #1, parrilla #1, parrilla #2
+  assert.equal(entries[0].restaurant.id, 'default');
+  assert.equal(entries[1].restaurant.id, 'parrilla-brasa');
+  assert.equal(entries[1].kind, 'daily_menu');
+
+  const onlyParrilla = filterPublishedCatalogEntries(entries, 'parrilla-brasa', 'all', '');
+  assert.equal(onlyParrilla.length, 2);
+
+  const onlyMenus = filterPublishedCatalogEntries(entries, 'all', 'daily_menu', 'parrillero');
+  assert.equal(onlyMenus.length, 1);
+  assert.equal(onlyMenus[0].title, 'Almuerzo Parrillero');
+});
+
+

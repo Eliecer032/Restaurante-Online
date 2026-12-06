@@ -67,7 +67,7 @@ const PARRILLA_SETTINGS: RestaurantSettings = {
   deliveryCost: 7000,
   currency: '$',
   payments: ['Efectivo', 'Nequi', 'Tarjeta débito/crédito', 'Datafono a domicilio'],
-  adminPin: '2398',
+  adminPin: '4102',
   tableCount: 12
 };
 
@@ -188,7 +188,7 @@ const TRATTORIA_SETTINGS: RestaurantSettings = {
   deliveryCost: 5500,
   currency: '$',
   payments: ['Efectivo', 'Tarjeta débito/crédito', 'Nequi', 'Apple Pay'],
-  adminPin: '2398',
+  adminPin: '5204',
   tableCount: 8
 };
 
@@ -334,7 +334,8 @@ export function getRestaurantSeedBundle(restaurantId: string): RestaurantSeedBun
       name: 'Nuevo Restaurante',
       tagline: 'Cocina fresca al momento',
       heroImage: './gallery/salon-principal.jpg',
-      aboutImage: './gallery/cocina-abierta.jpg'
+      aboutImage: './gallery/cocina-abierta.jpg',
+      adminPin: ''
     },
     categories: [{ id: 'cat_principal', name: 'Especialidades', order: 1 }],
     products: [],

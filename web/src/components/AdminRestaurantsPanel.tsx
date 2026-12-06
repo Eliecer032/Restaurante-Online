@@ -1,23 +1,29 @@
 import {
-  Building2,
-  Check,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Link2,
   MapPin,
   PauseCircle,
   PlayCircle,
   Plus,
+  Save,
   Store,
   Trash2
 } from 'lucide-react';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   createRestaurantProfile,
   deleteRestaurantProfile,
-  toggleRestaurantActive
+  fetchRestaurantAdminPin,
+  toggleRestaurantActive,
+  updateRestaurantAdminPin
 } from '../services/firestoreService';
 import type { RestaurantProfile } from '../types/models';
 import {
+  buildRestaurantAdminLoginUrl,
   buildRestaurantShareUrl,
   DEFAULT_RESTAURANT_ID,
   slugifyRestaurantName
@@ -28,16 +34,12 @@ import { ImageUploadField } from './ImageUploadField';
 
 interface AdminRestaurantsPanelProps {
   restaurants: RestaurantProfile[];
-  activeRestaurantId: string;
-  onSelectRestaurant: (restaurantId: string) => void;
   onPreviewStorefront: (restaurantId: string) => void;
   onNotify: (msg: string) => void;
 }
 
 export function AdminRestaurantsPanel({
   restaurants,
-  activeRestaurantId,
-  onSelectRestaurant,
   onPreviewStorefront,
   onNotify
 }: AdminRestaurantsPanelProps) {
@@ -50,7 +52,7 @@ export function AdminRestaurantsPanel({
   const [deliveryCost, setDeliveryCost] = useState(6000);
   const [currency, setCurrency] = useState('$');
   const [tableCount, setTableCount] = useState(8);
-  const [adminPin, setAdminPin] = useState('2398');
+  const [adminPin, setAdminPin] = useState('');
   const [logo, setLogo] = useState('');
   const [coverImage, setCoverImage] = useState('./gallery/salon-principal.jpg');
   const [includeStarterCatalog, setIncludeStarterCatalog] = useState(true);
@@ -58,26 +60,47 @@ export function AdminRestaurantsPanel({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const [pinsByRestaurant, setPinsByRestaurant] = useState<Record<string, string>>({});
+  const [visiblePinIds, setVisiblePinIds] = useState<Record<string, boolean>>({});
+  const [editingPinId, setEditingPinId] = useState<string | null>(null);
+  const [editingPinValue, setEditingPinValue] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(
+      restaurants.map(async (rest) => {
+        const pin = await fetchRestaurantAdminPin(rest.id);
+        return [rest.id, pin] as const;
+      })
+    ).then((entries) => {
+      if (cancelled) return;
+      const map: Record<string, string> = {};
+      for (const [id, pin] of entries) {
+        map[id] = pin;
+      }
+      setPinsByRestaurant(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [restaurants]);
+
   const activeCount = useMemo(
     () => restaurants.filter((r) => r.active).length,
     [restaurants]
   );
 
-  const previewSlug = useMemo(() => {
-    const clean = slugifyRestaurantName(name || 'mi-restaurante');
-    return clean;
-  }, [name]);
+  const previewSlug = useMemo(
+    () => slugifyRestaurantName(name || 'mi-restaurante'),
+    [name]
+  );
 
-  const handleCopyShareLink = async (restaurant: RestaurantProfile) => {
-    const shareUrl =
-      typeof window !== 'undefined'
-        ? buildRestaurantShareUrl(window.location.href, restaurant.slug || restaurant.id)
-        : `?r=${restaurant.slug || restaurant.id}`;
+  const handleCopyText = async (text: string, label: string) => {
     try {
-      await navigator.clipboard.writeText(shareUrl);
-      onNotify(`Enlace directo de "${restaurant.name}" copiado`);
+      await navigator.clipboard.writeText(text);
+      onNotify(label);
     } catch {
-      onNotify(`Enlace: ${shareUrl}`);
+      onNotify(text);
     }
   };
 
@@ -85,6 +108,10 @@ export function AdminRestaurantsPanel({
     e.preventDefault();
     if (name.trim().length < 2) {
       onNotify('Ingresa el nombre del nuevo restaurante');
+      return;
+    }
+    if (adminPin.trim().length < 4) {
+      onNotify('Asigna una contraseña de al menos 4 caracteres para ese restaurante');
       return;
     }
 
@@ -101,20 +128,26 @@ export function AdminRestaurantsPanel({
           deliveryCost,
           currency,
           tableCount,
-          adminPin,
+          adminPin: adminPin.trim(),
           logo,
           coverImage,
           includeStarterCatalog
         },
         restaurants
       );
+      setPinsByRestaurant((prev) => ({
+        ...prev,
+        [created.id]: adminPin.trim()
+      }));
       setName('');
       setTagline('');
       setAddress('');
       setPhone('');
+      setAdminPin('');
       setLogo('');
-      onSelectRestaurant(created.id);
-      onNotify(`Restaurante "${created.name}" creado y seleccionado`);
+      onNotify(
+        `Restaurante "${created.name}" creado con su propia contraseña e independencia`
+      );
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : 'No se pudo crear el restaurante'
@@ -124,57 +157,87 @@ export function AdminRestaurantsPanel({
     }
   };
 
+  const handleSavePin = async (restaurant: RestaurantProfile) => {
+    const clean = editingPinValue.trim();
+    if (clean.length < 4) {
+      onNotify('La contraseña debe tener al menos 4 caracteres');
+      return;
+    }
+    setBusyId(restaurant.id);
+    try {
+      await updateRestaurantAdminPin(restaurant.id, clean);
+      setPinsByRestaurant((prev) => ({ ...prev, [restaurant.id]: clean }));
+      setEditingPinId(null);
+      setEditingPinValue('');
+      onNotify(`Contraseña actualizada para "${restaurant.name}"`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Error al actualizar la contraseña'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div className="multi-admin-grid" data-testid="admin-restaurants-panel">
       <div className="stats-grid">
         <div className="stat-card">
           <span style={{ fontSize: '0.78rem', color: '#6d5c50' }}>
-            Total de restaurantes
+            Restaurantes en plataforma
           </span>
           <div className="stat-value">{restaurants.length}</div>
         </div>
         <div className="stat-card">
           <span style={{ fontSize: '0.78rem', color: '#6d5c50' }}>
-            Publicados en vitrina
+            Publicados al público
           </span>
           <div className="stat-value">{activeCount}</div>
         </div>
         <div className="stat-card">
           <span style={{ fontSize: '0.78rem', color: '#6d5c50' }}>
-            Editando actualmente
+            Cuentas independientes
           </span>
-          <div className="stat-value" style={{ fontSize: '1.05rem', marginTop: '4px' }}>
-            {restaurants.find((r) => r.id === activeRestaurantId)?.name ?? 'Principal'}
-          </div>
+          <div className="stat-value">{restaurants.length}</div>
         </div>
       </div>
 
       <div className="multi-admin-layout">
         <div className="multi-admin-list-col">
           <div className="section-header" style={{ marginBottom: '10px' }}>
-            <span className="eyebrow">Directorio Multi-Restaurante</span>
-            <h3 style={{ fontSize: '1.25rem' }}>Restaurantes registrados</h3>
+            <span className="eyebrow">Cuentas Independientes</span>
+            <h3 style={{ fontSize: '1.25rem' }}>Restaurantes y contraseñas</h3>
             <p>
-              Cambia de restaurante para editar su carta, mesas, horarios y pedidos de forma
-              independiente, o comparte su enlace directo.
+              Cada restaurante inicia sesión por separado con su contraseña y enlace propio.
+              Sus ventas y cálculos son privados, mientras sus platos y menús se muestran a
+              todo el público en la web.
             </p>
           </div>
 
           <div className="multi-restaurant-cards">
             {restaurants.map((rest) => {
-              const isCurrent = rest.id === activeRestaurantId;
               const isDefault = rest.id === DEFAULT_RESTAURANT_ID || Boolean(rest.isDefault);
               const openStatus = getRestaurantOpenStatus({
                 weeklySchedule: rest.weeklySchedule
               });
               const isBusy = busyId === rest.id;
+              const currentPin = pinsByRestaurant[rest.id] ?? '••••';
+              const showPin = Boolean(visiblePinIds[rest.id]);
+              const isEditingThisPin = editingPinId === rest.id;
+
+              const storefrontUrl =
+                typeof window !== 'undefined'
+                  ? buildRestaurantShareUrl(window.location.href, rest.slug || rest.id)
+                  : `?r=${rest.slug || rest.id}`;
+              const adminLoginUrl =
+                typeof window !== 'undefined'
+                  ? buildRestaurantAdminLoginUrl(window.location.href, rest.slug || rest.id)
+                  : `?r=${rest.slug || rest.id}&admin=1`;
 
               return (
                 <article
                   key={rest.id}
-                  className={`multi-restaurant-card ${isCurrent ? 'is-current' : ''} ${
-                    !rest.active ? 'is-paused' : ''
-                  }`}
+                  className={`multi-restaurant-card ${!rest.active ? 'is-paused' : ''}`}
                 >
                   <div className="multi-restaurant-card-head">
                     <div className="multi-restaurant-brand">
@@ -191,15 +254,12 @@ export function AdminRestaurantsPanel({
                           {isDefault && (
                             <span className="multi-pill is-default">Principal</span>
                           )}
-                          {isCurrent && (
-                            <span className="multi-pill is-editing">Editando</span>
-                          )}
                           {!rest.active && (
                             <span className="multi-pill is-inactive">Oculto</span>
                           )}
                         </div>
                         <small className="multi-restaurant-meta-line">
-                          {rest.cuisineType} · Enlace: <code>?r={rest.slug}</code>
+                          {rest.cuisineType} · Tienda: <code>?r={rest.slug}</code>
                         </small>
                       </div>
                     </div>
@@ -224,44 +284,126 @@ export function AdminRestaurantsPanel({
                     </span>
                   </div>
 
+                  <div className="multi-credential-box">
+                    <div className="multi-credential-row">
+                      <span className="multi-credential-label">
+                        <KeyRound size={14} />
+                        Contraseña de acceso:
+                      </span>
+
+                      {isEditingThisPin ? (
+                        <div className="multi-credential-edit">
+                          <input
+                            type="text"
+                            value={editingPinValue}
+                            onChange={(e) => setEditingPinValue(e.target.value)}
+                            placeholder="Mín. 4 caracteres"
+                            aria-label={`Nueva contraseña para ${rest.name}`}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-emerald btn-sm"
+                            disabled={isBusy}
+                            onClick={() => void handleSavePin(rest)}
+                          >
+                            <Save size={13} />
+                            Guardar
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => {
+                              setEditingPinId(null);
+                              setEditingPinValue('');
+                            }}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="multi-credential-display">
+                          <code className="multi-pin-code">
+                            {showPin ? currentPin : '••••••'}
+                          </code>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() =>
+                              setVisiblePinIds((prev) => ({
+                                ...prev,
+                                [rest.id]: !prev[rest.id]
+                              }))
+                            }
+                            aria-label={showPin ? 'Ocultar contraseña' : 'Ver contraseña'}
+                          >
+                            {showPin ? <EyeOff size={14} /> : <Eye size={14} />}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() =>
+                              void handleCopyText(
+                                `Restaurante: ${rest.name}\nAcceso Admin: ${adminLoginUrl}\nContraseña: ${currentPin}`,
+                                `Credenciales de "${rest.name}" copiadas`
+                              )
+                            }
+                          >
+                            <Copy size={13} />
+                            Copiar acceso
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => {
+                              setEditingPinId(rest.id);
+                              setEditingPinValue(
+                                currentPin === '••••' ? '' : currentPin
+                              );
+                            }}
+                          >
+                            Cambiar clave
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
                   <div className="multi-restaurant-actions">
                     <button
                       type="button"
-                      className={`btn btn-sm ${isCurrent ? 'btn-emerald' : 'btn-gold'}`}
-                      onClick={() => {
-                        onSelectRestaurant(rest.id);
-                        onNotify(`Ahora estás administrando "${rest.name}"`);
-                      }}
-                    >
-                      {isCurrent ? (
-                        <>
-                          <Check size={14} />
-                          <span>Seleccionado</span>
-                        </>
-                      ) : (
-                        <>
-                          <Building2 size={14} />
-                          <span>Administrar</span>
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
+                      className="btn btn-gold btn-sm"
                       onClick={() => onPreviewStorefront(rest.id)}
                     >
                       <ExternalLink size={14} />
-                      <span>Ver tienda</span>
+                      <span>Ver vitrina pública</span>
                     </button>
 
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      onClick={() => void handleCopyShareLink(rest)}
+                      onClick={() =>
+                        void handleCopyText(
+                          storefrontUrl,
+                          `Enlace público de "${rest.name}" copiado`
+                        )
+                      }
                     >
-                      <Copy size={14} />
-                      <span>Copiar URL</span>
+                      <Link2 size={14} />
+                      <span>URL tienda</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() =>
+                        void handleCopyText(
+                          adminLoginUrl,
+                          `Enlace de ingreso admin de "${rest.name}" copiado`
+                        )
+                      }
+                    >
+                      <KeyRound size={14} />
+                      <span>URL admin</span>
                     </button>
 
                     {!isDefault && (
@@ -275,8 +417,8 @@ export function AdminRestaurantsPanel({
                             await toggleRestaurantActive(rest.id, !rest.active);
                             onNotify(
                               rest.active
-                                ? `"${rest.name}" pausado para clientes`
-                                : `"${rest.name}" visible nuevamente`
+                                ? `"${rest.name}" ocultado de la web pública`
+                                : `"${rest.name}" publicado en la web`
                             );
                           } finally {
                             setBusyId(null);
@@ -308,9 +450,6 @@ export function AdminRestaurantsPanel({
                               setBusyId(rest.id);
                               try {
                                 await deleteRestaurantProfile(rest.id);
-                                if (activeRestaurantId === rest.id) {
-                                  onSelectRestaurant(DEFAULT_RESTAURANT_ID);
-                                }
                                 setConfirmDeleteId(null);
                                 onNotify(`Restaurante "${rest.name}" eliminado`);
                               } finally {
@@ -348,7 +487,7 @@ export function AdminRestaurantsPanel({
         <div className="modal-card multi-create-card" style={{ maxWidth: '100%' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
             <Store size={19} color="#ea580c" />
-            <h3 style={{ margin: 0 }}>Agregar nuevo restaurante</h3>
+            <h3 style={{ margin: 0 }}>Crear cuenta de restaurante</h3>
           </div>
 
           <form className="form-grid" onSubmit={handleCreate}>
@@ -362,7 +501,24 @@ export function AdminRestaurantsPanel({
                 required
               />
               <small style={{ fontSize: '0.74rem', color: '#6d5c50' }}>
-                Enlace web: <code>?r={previewSlug}</code>
+                Enlace público: <code>?r={previewSlug}</code>
+              </small>
+            </div>
+
+            <div className="field">
+              <label htmlFor="new-rest-pin">
+                Contraseña exclusiva del administrador *
+              </label>
+              <input
+                id="new-rest-pin"
+                type="text"
+                value={adminPin}
+                onChange={(e) => setAdminPin(e.target.value)}
+                placeholder="Ej. 7845 (mín. 4 caracteres)"
+                required
+              />
+              <small style={{ fontSize: '0.74rem', color: '#6d5c50' }}>
+                Con esta contraseña el restaurante entra solo a su propio panel e ingresos.
               </small>
             </div>
 
@@ -449,17 +605,6 @@ export function AdminRestaurantsPanel({
               </div>
             </div>
 
-            <div className="field">
-              <label htmlFor="new-rest-pin">PIN administrativo</label>
-              <input
-                id="new-rest-pin"
-                type="password"
-                value={adminPin}
-                onChange={(e) => setAdminPin(e.target.value)}
-                placeholder="2398"
-              />
-            </div>
-
             <ImageUploadField
               label="Logo del restaurante (opcional)"
               inputId="new-rest-logo"
@@ -503,7 +648,9 @@ export function AdminRestaurantsPanel({
               style={{ width: '100%' }}
             >
               <Plus size={16} />
-              <span>{creating ? 'Creando restaurante...' : 'Crear restaurante en la plataforma'}</span>
+              <span>
+                {creating ? 'Creando cuenta...' : 'Crear restaurante y contraseña'}
+              </span>
             </button>
           </form>
         </div>

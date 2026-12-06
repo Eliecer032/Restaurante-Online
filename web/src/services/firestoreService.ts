@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   onSnapshot,
   setDoc,
@@ -24,16 +25,21 @@ import type {
   OrderStatus,
   OrderStatusChange,
   Product,
+  PublishedCatalogEntry,
   RestaurantProfile,
   RestaurantSettings
 } from '../types/models';
 import {
+  buildPublishedCatalogEntries,
   DEFAULT_RESTAURANT_ID,
+  DEFAULT_SUPER_ADMIN_PIN,
   generateUniqueRestaurantId,
   getScopedStorageKeys,
   normalizeRestaurantId,
+  PLATFORM_PIN_STORAGE_KEY,
   RESTAURANTS_STORAGE_KEY,
-  syncProfileFromSettings
+  syncProfileFromSettings,
+  type RestaurantCatalogSnapshot
 } from '../utils/multiRestaurant';
 import { appendStatusHistory } from '../utils/orderHistory';
 import {
@@ -161,16 +167,30 @@ function scopedDoc(
   return doc(db, 'restaurants', cleanId, collectionName, docId);
 }
 
+function scopeRecordsToTenant<T extends { restaurantId?: string }>(
+  items: readonly T[],
+  restaurantId: string
+): T[] {
+  const cleanId = normalizeRestaurantId(restaurantId);
+  return items
+    .filter((item) => !item.restaurantId || normalizeRestaurantId(item.restaurantId) === cleanId)
+    .map((item) => ({ ...item, restaurantId: cleanId }));
+}
+
 export function getScopedInitialState(restaurantId: string = DEFAULT_RESTAURANT_ID) {
   const cleanId = normalizeRestaurantId(restaurantId);
   const keys = getScopedStorageKeys(cleanId);
   const seed = getRestaurantSeedBundle(cleanId);
 
   return {
-    products: () => loadLocalData<Product[]>(keys.products, seed.products),
-    categories: () => loadLocalData<Category[]>(keys.categories, seed.categories),
-    dailyMenus: () => loadLocalData<DailyMenu[]>(keys.dailyMenus, seed.dailyMenus),
-    orders: () => loadLocalData<Order[]>(keys.orders, seed.orders),
+    products: () =>
+      scopeRecordsToTenant(loadLocalData<Product[]>(keys.products, seed.products), cleanId),
+    categories: () =>
+      scopeRecordsToTenant(loadLocalData<Category[]>(keys.categories, seed.categories), cleanId),
+    dailyMenus: () =>
+      scopeRecordsToTenant(loadLocalData<DailyMenu[]>(keys.dailyMenus, seed.dailyMenus), cleanId),
+    orders: () =>
+      scopeRecordsToTenant(loadLocalData<Order[]>(keys.orders, seed.orders), cleanId),
     settings: () =>
       normalizeSettings(
         loadLocalData<RestaurantSettings>(keys.settings, seed.settings),
@@ -280,6 +300,11 @@ export async function createRestaurantProfile(
     createdAt: now
   });
 
+  const cleanPin = input.adminPin.trim();
+  if (cleanPin.length < 4) {
+    throw new Error('Debes asignar una contraseña de al menos 4 caracteres para el restaurante');
+  }
+
   const initialSettings: RestaurantSettings = normalizeSettings({
     ...defaultSettings,
     name: profile.name,
@@ -295,22 +320,23 @@ export async function createRestaurantProfile(
     weeklySchedule: schedule,
     deliveryCost: profile.deliveryCost,
     currency: profile.currency,
-    adminPin: input.adminPin.trim() || defaultSettings.adminPin,
+    adminPin: cleanPin,
     tableCount: Math.max(0, Math.floor(Number(input.tableCount) || 8))
   });
 
   const starterCategories: Category[] = input.includeStarterCatalog
     ? [
-        { id: `${id}_cat_entradas`, name: 'Entradas', order: 1 },
-        { id: `${id}_cat_fuertes`, name: 'Platos principales', order: 2 },
-        { id: `${id}_cat_bebidas`, name: 'Bebidas', order: 3 }
+        { id: `${id}_cat_entradas`, restaurantId: id, name: 'Entradas', order: 1 },
+        { id: `${id}_cat_fuertes`, restaurantId: id, name: 'Platos principales', order: 2 },
+        { id: `${id}_cat_bebidas`, restaurantId: id, name: 'Bebidas', order: 3 }
       ]
-    : [{ id: `${id}_cat_general`, name: 'Carta', order: 1 }];
+    : [{ id: `${id}_cat_general`, restaurantId: id, name: 'Carta', order: 1 }];
 
   const starterProducts: Product[] = input.includeStarterCatalog
     ? [
         {
           id: `${id}_p1`,
+          restaurantId: id,
           name: 'Especialidad de la casa',
           categoryId: `${id}_cat_fuertes`,
           price: 34000,
@@ -322,6 +348,7 @@ export async function createRestaurantProfile(
         },
         {
           id: `${id}_p2`,
+          restaurantId: id,
           name: 'Entrada artesanal',
           categoryId: `${id}_cat_entradas`,
           price: 16000,
@@ -429,22 +456,26 @@ export function subscribeProducts(
         onData(initialState.products(), false);
         return;
       }
-      const list: Product[] = snapshot.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: (data.id as string) || d.id,
-          name: (data.name as string) || '',
-          categoryId: (data.categoryId as string) || '',
-          price: Number(data.price ?? 0),
-          description: (data.description as string) || '',
-          ingredients: (data.ingredients as string) || '',
-          image: (data.image as string) || '',
-          active: data.active !== false,
-          featured: Boolean(data.featured),
-          stock: normalizeStock(data.stock),
-          lowStockThreshold: normalizeLowStockThreshold(data.lowStockThreshold)
-        };
-      });
+      const list: Product[] = scopeRecordsToTenant(
+        snapshot.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: (data.id as string) || d.id,
+            restaurantId: (data.restaurantId as string) || cleanId,
+            name: (data.name as string) || '',
+            categoryId: (data.categoryId as string) || '',
+            price: Number(data.price ?? 0),
+            description: (data.description as string) || '',
+            ingredients: (data.ingredients as string) || '',
+            image: (data.image as string) || '',
+            active: data.active !== false,
+            featured: Boolean(data.featured),
+            stock: normalizeStock(data.stock),
+            lowStockThreshold: normalizeLowStockThreshold(data.lowStockThreshold)
+          };
+        }),
+        cleanId
+      );
       saveLocalData(keys.products, list);
       onData(list, !snapshot.metadata.fromCache);
     },
@@ -476,16 +507,20 @@ export function subscribeCategories(
         onData(initialState.categories());
         return;
       }
-      const list: Category[] = snapshot.docs
-        .map((d) => {
-          const data = d.data();
-          return {
-            id: (data.id as string) || d.id,
-            name: (data.name as string) || '',
-            order: Number(data.order ?? 0)
-          };
-        })
-        .sort((a, b) => a.order - b.order);
+      const list: Category[] = scopeRecordsToTenant(
+        snapshot.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: (data.id as string) || d.id,
+              restaurantId: (data.restaurantId as string) || cleanId,
+              name: (data.name as string) || '',
+              order: Number(data.order ?? 0)
+            };
+          })
+          .sort((a, b) => a.order - b.order),
+        cleanId
+      );
       saveLocalData(keys.categories, list);
       onData(list);
     },
@@ -516,23 +551,27 @@ export function subscribeDailyMenus(
         onData(initialState.dailyMenus());
         return;
       }
-      const list: DailyMenu[] = snapshot.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: (data.id as string) || d.id,
-          date: (data.date as string) || '',
-          name: (data.name as string) || 'Menú del día',
-          image: (data.image as string) || '',
-          sopa: (data.sopa as string) || '',
-          principio: (data.principio as string) || '',
-          proteina: (data.proteina as string) || '',
-          acompanamientos: (data.acompanamientos as string) || '',
-          ensalada: (data.ensalada as string) || '',
-          bebida: (data.bebida as string) || '',
-          price: Number(data.price ?? 18000),
-          available: data.available !== false
-        };
-      });
+      const list: DailyMenu[] = scopeRecordsToTenant(
+        snapshot.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: (data.id as string) || d.id,
+            restaurantId: (data.restaurantId as string) || cleanId,
+            date: (data.date as string) || '',
+            name: (data.name as string) || 'Menú del día',
+            image: (data.image as string) || '',
+            sopa: (data.sopa as string) || '',
+            principio: (data.principio as string) || '',
+            proteina: (data.proteina as string) || '',
+            acompanamientos: (data.acompanamientos as string) || '',
+            ensalada: (data.ensalada as string) || '',
+            bebida: (data.bebida as string) || '',
+            price: Number(data.price ?? 18000),
+            available: data.available !== false
+          };
+        }),
+        cleanId
+      );
       saveLocalData(keys.dailyMenus, list);
       onData(list);
     },
@@ -542,7 +581,11 @@ export function subscribeDailyMenus(
   );
 }
 
-function mapOrderData(docId: string, data: Record<string, unknown>): Order {
+function mapOrderData(
+  docId: string,
+  data: Record<string, unknown>,
+  restaurantId: string
+): Order {
   const status = ((data.status as OrderStatus) || 'PENDIENTE') as OrderStatus;
   const createdAt = Number(data.createdAt ?? Date.now());
   const rawHistory = Array.isArray(data.statusHistory) ? data.statusHistory : [];
@@ -567,6 +610,7 @@ function mapOrderData(docId: string, data: Record<string, unknown>): Order {
 
   return {
     id: (data.id as string) || docId,
+    restaurantId: (data.restaurantId as string) || restaurantId,
     code: (data.code as string) || '0000',
     customer: (data.customer as string) || '',
     phone: (data.phone as string) || '',
@@ -613,9 +657,12 @@ export function subscribeOrders(
   return onSnapshot(
     scopedCollection(db, cleanId, 'orders'),
     (snapshot) => {
-      const list: Order[] = snapshot.docs
-        .map((d) => mapOrderData(d.id, d.data() as Record<string, unknown>))
-        .sort((a, b) => b.createdAt - a.createdAt);
+      const list: Order[] = scopeRecordsToTenant(
+        snapshot.docs
+          .map((d) => mapOrderData(d.id, d.data() as Record<string, unknown>, cleanId))
+          .sort((a, b) => b.createdAt - a.createdAt),
+        cleanId
+      );
 
       let newlyAdded: Order[] = [];
       if (hasInitialSnapshot) {
@@ -654,9 +701,12 @@ export async function refreshOrdersOnce(
     return initialState.orders();
   }
   const snapshot = await getDocs(scopedCollection(db, cleanId, 'orders'));
-  const list: Order[] = snapshot.docs
-    .map((d) => mapOrderData(d.id, d.data() as Record<string, unknown>))
-    .sort((a, b) => b.createdAt - a.createdAt);
+  const list: Order[] = scopeRecordsToTenant(
+    snapshot.docs
+      .map((d) => mapOrderData(d.id, d.data() as Record<string, unknown>, cleanId))
+      .sort((a, b) => b.createdAt - a.createdAt),
+    cleanId
+  );
   saveLocalData(keys.orders, list);
   return list;
 }
@@ -717,22 +767,26 @@ export async function refreshProductsOnce(
   if (!db) return initialState.products();
   const snapshot = await getDocs(scopedCollection(db, cleanId, 'products'));
   if (snapshot.empty) return null;
-  const list: Product[] = snapshot.docs.map((d) => {
-    const data = d.data();
-    return {
-      id: (data.id as string) || d.id,
-      name: (data.name as string) || '',
-      categoryId: (data.categoryId as string) || '',
-      price: Number(data.price ?? 0),
-      description: (data.description as string) || '',
-      ingredients: (data.ingredients as string) || '',
-      image: (data.image as string) || '',
-      active: data.active !== false,
-      featured: Boolean(data.featured),
-      stock: normalizeStock(data.stock),
-      lowStockThreshold: normalizeLowStockThreshold(data.lowStockThreshold)
-    };
-  });
+  const list: Product[] = scopeRecordsToTenant(
+    snapshot.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: (data.id as string) || d.id,
+        restaurantId: (data.restaurantId as string) || cleanId,
+        name: (data.name as string) || '',
+        categoryId: (data.categoryId as string) || '',
+        price: Number(data.price ?? 0),
+        description: (data.description as string) || '',
+        ingredients: (data.ingredients as string) || '',
+        image: (data.image as string) || '',
+        active: data.active !== false,
+        featured: Boolean(data.featured),
+        stock: normalizeStock(data.stock),
+        lowStockThreshold: normalizeLowStockThreshold(data.lowStockThreshold)
+      };
+    }),
+    cleanId
+  );
   saveLocalData(keys.products, list);
   return list;
 }
@@ -749,6 +803,7 @@ export async function saveProduct(
   const finalProduct: Product = {
     ...product,
     id,
+    restaurantId: cleanId,
     stock: normalizeStock(product.stock),
     lowStockThreshold: normalizeLowStockThreshold(product.lowStockThreshold)
   };
@@ -808,7 +863,7 @@ export async function saveCategory(
   const keys = getScopedStorageKeys(cleanId);
 
   const id = category.id.trim() || `cat_${Date.now()}`;
-  const finalCategory = { ...category, id };
+  const finalCategory: Category = { ...category, id, restaurantId: cleanId };
   const current = initialState.categories().filter((c) => c.id !== id);
   saveLocalData(
     keys.categories,
@@ -847,7 +902,7 @@ export async function saveDailyMenu(
   const keys = getScopedStorageKeys(cleanId);
 
   const id = menu.id.trim() || `m_${Date.now()}`;
-  const finalMenu = { ...menu, id };
+  const finalMenu: DailyMenu = { ...menu, id, restaurantId: cleanId };
   const current = initialState.dailyMenus().filter((m) => m.id !== id);
   saveLocalData(keys.dailyMenus, [finalMenu, ...current]);
 
@@ -931,6 +986,7 @@ export async function createOrder(
   const now = Date.now();
   const order: Order = {
     id: `ord_${now}_${Math.random().toString(36).slice(2, 6)}`,
+    restaurantId: cleanId,
     code: String(Math.floor(1000 + Math.random() * 9000)),
     customer: params.customer,
     phone: params.phone,
@@ -1020,4 +1076,217 @@ export async function deleteOrder(
   if (db) {
     await deleteDoc(scopedDoc(db, cleanId, 'orders', orderId));
   }
+}
+
+export async function fetchRestaurantAdminPin(
+  restaurantId: string = DEFAULT_RESTAURANT_ID
+): Promise<string> {
+  const cleanId = normalizeRestaurantId(restaurantId);
+  const localSettings = getScopedInitialState(cleanId).settings();
+  const db = getFirestoreDb();
+
+  if (db) {
+    try {
+      const snapshot = await getDoc(scopedDoc(db, cleanId, 'settings', 'general'));
+      if (snapshot.exists()) {
+        const data = snapshot.data();
+        const cloudPin = typeof data.adminPin === 'string' ? data.adminPin.trim() : '';
+        if (cloudPin) {
+          return cloudPin;
+        }
+      }
+    } catch {
+      // Fallback to local settings PIN for this specific restaurantId
+    }
+  }
+
+  const localPin = localSettings.adminPin.trim();
+  if (localPin) return localPin;
+  const seedPin = getRestaurantSeedBundle(cleanId).settings.adminPin.trim();
+  return seedPin;
+}
+
+export async function updateRestaurantAdminPin(
+  restaurantId: string,
+  nextPin: string
+): Promise<void> {
+  const cleanId = normalizeRestaurantId(restaurantId);
+  const cleanPin = nextPin.trim();
+  if (cleanPin.length < 4) {
+    throw new Error('La contraseña debe tener al menos 4 caracteres');
+  }
+
+  const currentSettings = getScopedInitialState(cleanId).settings();
+  const updated: RestaurantSettings = {
+    ...currentSettings,
+    adminPin: cleanPin
+  };
+  await saveSettings(updated, cleanId);
+}
+
+export function loadLocalSuperAdminPin(): string {
+  const raw = loadLocalData<string>(PLATFORM_PIN_STORAGE_KEY, '');
+  return raw && raw.trim().length >= 4 ? raw.trim() : DEFAULT_SUPER_ADMIN_PIN;
+}
+
+export async function fetchSuperAdminPin(): Promise<string> {
+  const localPin = loadLocalSuperAdminPin();
+  const db = getFirestoreDb();
+  if (!db) return localPin;
+
+  try {
+    const snapshot = await getDoc(doc(db, 'platform', 'config'));
+    if (snapshot.exists()) {
+      const data = snapshot.data();
+      const cloudPin =
+        typeof data.superAdminPin === 'string' ? data.superAdminPin.trim() : '';
+      if (cloudPin.length >= 4) {
+        saveLocalData(PLATFORM_PIN_STORAGE_KEY, cloudPin);
+        return cloudPin;
+      }
+    }
+  } catch {
+    // Fallback to local platform PIN
+  }
+  return localPin;
+}
+
+export async function saveSuperAdminPin(nextPin: string): Promise<void> {
+  const cleanPin = nextPin.trim();
+  if (cleanPin.length < 4) {
+    throw new Error('La contraseña maestra debe tener al menos 4 caracteres');
+  }
+  saveLocalData(PLATFORM_PIN_STORAGE_KEY, cleanPin);
+
+  const db = getFirestoreDb();
+  if (db) {
+    await setDoc(
+      doc(db, 'platform', 'config'),
+      { superAdminPin: cleanPin, updatedAt: Date.now() },
+      { merge: true }
+    );
+  }
+}
+
+export function subscribeAllPublishedCatalogs(
+  restaurants: readonly RestaurantProfile[],
+  onData: (entries: PublishedCatalogEntry[]) => void
+): () => void {
+  const activeRestaurants = restaurants.filter((r) => r.active);
+  const catalogs: Record<string, RestaurantCatalogSnapshot> = {};
+
+  for (const rest of activeRestaurants) {
+    const initial = getScopedInitialState(rest.id);
+    catalogs[rest.id] = {
+      products: initial.products(),
+      dailyMenus: initial.dailyMenus()
+    };
+  }
+
+  const emit = () => {
+    onData(buildPublishedCatalogEntries(activeRestaurants, catalogs));
+  };
+
+  emit();
+
+  const db = getFirestoreDb();
+  if (!db || activeRestaurants.length === 0) {
+    return () => {};
+  }
+
+  const unsubscribers: Array<() => void> = [];
+
+  for (const rest of activeRestaurants) {
+    const cleanId = normalizeRestaurantId(rest.id);
+    const initial = getScopedInitialState(cleanId);
+
+    const unsubProd = onSnapshot(
+      scopedCollection(db, cleanId, 'products'),
+      (snapshot) => {
+        if (snapshot.empty) {
+          catalogs[cleanId] = {
+            ...catalogs[cleanId],
+            products: initial.products()
+          };
+        } else {
+          catalogs[cleanId] = {
+            ...catalogs[cleanId],
+            products: scopeRecordsToTenant(
+              snapshot.docs.map((d) => {
+                const data = d.data();
+                return {
+                  id: (data.id as string) || d.id,
+                  restaurantId: (data.restaurantId as string) || cleanId,
+                  name: (data.name as string) || '',
+                  categoryId: (data.categoryId as string) || '',
+                  price: Number(data.price ?? 0),
+                  description: (data.description as string) || '',
+                  ingredients: (data.ingredients as string) || '',
+                  image: (data.image as string) || '',
+                  active: data.active !== false,
+                  featured: Boolean(data.featured),
+                  stock: normalizeStock(data.stock),
+                  lowStockThreshold: normalizeLowStockThreshold(data.lowStockThreshold)
+                };
+              }),
+              cleanId
+            )
+          };
+        }
+        emit();
+      },
+      () => {
+        // Keep cached/local products if permission/network hiccup
+      }
+    );
+
+    const unsubDaily = onSnapshot(
+      scopedCollection(db, cleanId, 'daily_menus'),
+      (snapshot) => {
+        if (snapshot.empty) {
+          catalogs[cleanId] = {
+            ...catalogs[cleanId],
+            dailyMenus: initial.dailyMenus()
+          };
+        } else {
+          catalogs[cleanId] = {
+            ...catalogs[cleanId],
+            dailyMenus: scopeRecordsToTenant(
+              snapshot.docs.map((d) => {
+                const data = d.data();
+                return {
+                  id: (data.id as string) || d.id,
+                  restaurantId: (data.restaurantId as string) || cleanId,
+                  date: (data.date as string) || '',
+                  name: (data.name as string) || 'Menú del día',
+                  image: (data.image as string) || '',
+                  sopa: (data.sopa as string) || '',
+                  principio: (data.principio as string) || '',
+                  proteina: (data.proteina as string) || '',
+                  acompanamientos: (data.acompanamientos as string) || '',
+                  ensalada: (data.ensalada as string) || '',
+                  bebida: (data.bebida as string) || '',
+                  price: Number(data.price ?? 18000),
+                  available: data.available !== false
+                };
+              }),
+              cleanId
+            )
+          };
+        }
+        emit();
+      },
+      () => {
+        // Keep cached/local daily menus
+      }
+    );
+
+    unsubscribers.push(unsubProd, unsubDaily);
+  }
+
+  return () => {
+    for (const unsub of unsubscribers) {
+      unsub();
+    }
+  };
 }

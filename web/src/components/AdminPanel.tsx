@@ -14,7 +14,9 @@ import {
   Printer,
   Receipt,
   RefreshCw,
+  ShieldCheck,
   Star,
+  Store,
   Trash2,
   Utensils,
   UtensilsCrossed,
@@ -29,6 +31,8 @@ import {
   deleteDailyMenu,
   deleteOrder,
   deleteProduct,
+  fetchRestaurantAdminPin,
+  fetchSuperAdminPin,
   refreshOrdersOnce,
   saveCategory,
   saveDailyMenu,
@@ -39,6 +43,7 @@ import {
 } from '../services/firestoreService';
 import {
   ORDER_STATUS_META,
+  type AdminSession,
   type Category,
   type DailyMenu,
   type Order,
@@ -77,8 +82,12 @@ import {
   normalizeLowStockThreshold,
   normalizeStock
 } from '../utils/productStock';
+import {
+  normalizeRestaurantId,
+  selectIsolatedTenantItems,
+  verifyPinMatch
+} from '../utils/multiRestaurant';
 import { formatMoney } from '../utils/whatsapp';
-import { AdminRestaurantsPanel } from './AdminRestaurantsPanel';
 import { AdminSchedulePanel } from './AdminSchedulePanel';
 import { AdminWebPushSettingsSection } from './AdminWebPushSettingsSection';
 import { ImageUploadField } from './ImageUploadField';
@@ -89,69 +98,210 @@ import { TableHeatmapPanel } from './TableHeatmapPanel';
 
 interface AdminPinModalProps {
   open: boolean;
-  configuredPin: string;
+  restaurants: RestaurantProfile[];
+  defaultRestaurantId: string;
+  initialMode?: 'restaurant' | 'super_admin';
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (session: AdminSession) => void;
 }
 
 export function AdminPinModal({
   open,
-  configuredPin,
+  restaurants,
+  defaultRestaurantId,
+  initialMode = 'restaurant',
   onClose,
   onSuccess
 }: AdminPinModalProps) {
+  const [mode, setMode] = useState<'restaurant' | 'super_admin'>(initialMode);
+  const [selectedRestaurantId, setSelectedRestaurantId] = useState<string>(defaultRestaurantId);
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setMode(initialMode);
+    const hasDefault = restaurants.some((r) => r.id === defaultRestaurantId);
+    setSelectedRestaurantId(
+      hasDefault ? defaultRestaurantId : (restaurants[0]?.id ?? defaultRestaurantId)
+    );
+    setPin('');
+    setShowPin(false);
+    setError(null);
+    setVerifying(false);
+  }, [open, initialMode, defaultRestaurantId, restaurants]);
+
+  const selectedRestaurant = useMemo(
+    () =>
+      restaurants.find(
+        (r) =>
+          normalizeRestaurantId(r.id) === normalizeRestaurantId(selectedRestaurantId)
+      ) ?? null,
+    [restaurants, selectedRestaurantId]
+  );
 
   if (!open) return null;
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const expected = configuredPin.trim() || '2398';
-    if (pin.trim() === expected) {
-      void unlockAudioAlert();
-      setPin('');
-      setError(null);
-      onSuccess();
-    } else {
-      setError('Contraseña incorrecta');
+    if (!pin.trim()) {
+      setError('Ingresa tu contraseña de acceso');
+      return;
+    }
+
+    setVerifying(true);
+    setError(null);
+    try {
+      if (mode === 'super_admin') {
+        const expectedSuper = await fetchSuperAdminPin();
+        if (verifyPinMatch(pin, expectedSuper)) {
+          void unlockAudioAlert();
+          setPin('');
+          onSuccess({ role: 'super_admin' });
+        } else {
+          setError('Contraseña maestra de Super Admin incorrecta');
+        }
+      } else {
+        if (!selectedRestaurant) {
+          setError('Selecciona un restaurante válido');
+          return;
+        }
+        const targetRestaurantId = normalizeRestaurantId(selectedRestaurant.id);
+        const expectedPin = await fetchRestaurantAdminPin(targetRestaurantId);
+        if (verifyPinMatch(pin, expectedPin)) {
+          void unlockAudioAlert();
+          setPin('');
+          onSuccess({ role: 'restaurant', restaurantId: targetRestaurantId });
+        } else {
+          setError(`Contraseña incorrecta para "${selectedRestaurant.name}"`);
+        }
+      }
+    } finally {
+      setVerifying(false);
     }
   };
 
   return (
     <div className="backdrop" onClick={onClose}>
-      <div className="modal-card" style={{ maxWidth: '400px' }} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-card"
+        style={{ maxWidth: '440px' }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Lock size={18} color="#ea580c" />
-            <h3>Acceso Administrativo</h3>
+            <h3>Acceso Privado por Cuenta</h3>
           </div>
           <button type="button" onClick={onClose} aria-label="Cerrar">
             <X size={20} />
           </button>
         </div>
 
-        <form className="form-grid" onSubmit={handleSubmit}>
+        <div className="pin-mode-tabs" role="tablist" aria-label="Tipo de acceso">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'restaurant'}
+            className={`pin-mode-tab ${mode === 'restaurant' ? 'is-active' : ''}`}
+            onClick={() => {
+              setMode('restaurant');
+              setError(null);
+            }}
+          >
+            <Store size={15} />
+            <span>Mi Restaurante</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'super_admin'}
+            className={`pin-mode-tab ${mode === 'super_admin' ? 'is-active' : ''}`}
+            onClick={() => {
+              setMode('super_admin');
+              setError(null);
+            }}
+          >
+            <ShieldCheck size={15} />
+            <span>Super Admin</span>
+          </button>
+        </div>
+
+        <form className="form-grid" onSubmit={(e) => void handleSubmit(e)}>
+          {mode === 'restaurant' ? (
+            <div className="field">
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  flexWrap: 'wrap'
+                }}
+              >
+                <label htmlFor="admin-login-restaurant-select">Selecciona tu restaurante</label>
+                {selectedRestaurant && (
+                  <code className="multi-pin-code" style={{ fontSize: '0.72rem' }}>
+                    ID: {selectedRestaurant.id}
+                  </code>
+                )}
+              </div>
+              <select
+                id="admin-login-restaurant-select"
+                value={selectedRestaurant?.id ?? selectedRestaurantId}
+                onChange={(e) => {
+                  setSelectedRestaurantId(normalizeRestaurantId(e.target.value));
+                  setError(null);
+                }}
+              >
+                {restaurants.map((rest) => (
+                  <option key={rest.id} value={rest.id}>
+                    {rest.name}
+                    {!rest.active ? ' (Oculto)' : ''}
+                  </option>
+                ))}
+              </select>
+              <span style={{ fontSize: '0.76rem', color: '#6d5c50' }}>
+                Autenticación exclusiva por restaurante: ingresarás únicamente a los pedidos,
+                productos, menús e ingresos de{' '}
+                <strong>{selectedRestaurant?.name || selectedRestaurantId}</strong>.
+              </span>
+            </div>
+          ) : (
+            <p style={{ margin: 0, fontSize: '0.82rem', color: '#6d5c50', lineHeight: 1.45 }}>
+              Ingresa la contraseña maestra de plataforma para crear cuentas de nuevos restaurantes
+              y entregar o restablecer sus contraseñas de acceso.
+            </p>
+          )}
+
           <div className="field">
-            <label htmlFor="admin-pin-input">PIN de administrador</label>
+            <label htmlFor="admin-pin-input">
+              {mode === 'super_admin'
+                ? 'Contraseña maestra de Super Admin'
+                : 'Contraseña del restaurante'}
+            </label>
             <div style={{ position: 'relative' }}>
               <input
                 id="admin-pin-input"
                 type={showPin ? 'text' : 'password'}
-                inputMode="numeric"
                 value={pin}
                 onChange={(e) => {
                   setPin(e.target.value);
                   setError(null);
                 }}
-                placeholder="Ingresa el PIN"
+                placeholder={
+                  mode === 'super_admin'
+                    ? 'Contraseña maestra'
+                    : 'Ingresa la contraseña asignada'
+                }
                 style={{ width: '100%', paddingRight: '40px' }}
               />
               <button
                 type="button"
                 onClick={() => setShowPin((v) => !v)}
-                aria-label={showPin ? 'Ocultar PIN' : 'Mostrar PIN'}
+                aria-label={showPin ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                 style={{
                   position: 'absolute',
                   right: '10px',
@@ -171,8 +321,12 @@ export function AdminPinModal({
             <button type="button" className="btn btn-ghost" onClick={onClose}>
               Cancelar
             </button>
-            <button type="submit" className="btn btn-emerald">
-              Ingresar
+            <button type="submit" className="btn btn-emerald" disabled={verifying}>
+              {verifying
+                ? 'Verificando...'
+                : mode === 'super_admin'
+                ? 'Entrar como Super Admin'
+                : 'Entrar a mi panel'}
             </button>
           </div>
         </form>
@@ -183,8 +337,6 @@ export function AdminPinModal({
 
 interface AdminPanelProps {
   restaurantId: string;
-  restaurants: RestaurantProfile[];
-  initialTab?: AdminTab;
   products: Product[];
   categories: Category[];
   dailyMenus: DailyMenu[];
@@ -192,7 +344,6 @@ interface AdminPanelProps {
   settings: RestaurantSettings;
   ordersSyncError?: string | null;
   cloudOrdersArrival?: { seq: number; orders: Order[] } | null;
-  onSelectRestaurant: (restaurantId: string) => void;
   onRefreshOrders?: () => Promise<Order[]>;
   onNotify: (msg: string) => void;
   onExit: () => void;
@@ -206,29 +357,43 @@ export type AdminTab =
   | 'categories'
   | 'daily'
   | 'schedule'
-  | 'settings'
-  | 'restaurants';
+  | 'settings';
 type OrdersSyncStatus = 'ok' | 'syncing' | 'paused' | 'error';
 
 const ORDERS_POLL_SECONDS = 60;
 
 export function AdminPanel({
   restaurantId,
-  restaurants,
-  initialTab = 'dashboard',
-  products,
-  categories,
-  dailyMenus,
-  orders,
+  products: rawProducts,
+  categories: rawCategories,
+  dailyMenus: rawDailyMenus,
+  orders: rawOrders,
   settings,
   ordersSyncError = null,
   cloudOrdersArrival = null,
-  onSelectRestaurant,
   onRefreshOrders,
   onNotify,
   onExit
 }: AdminPanelProps) {
-  const [tab, setTab] = useState<AdminTab>(initialTab);
+  const cleanRestaurantId = normalizeRestaurantId(restaurantId);
+  const products = useMemo(
+    () => selectIsolatedTenantItems(cleanRestaurantId, cleanRestaurantId, rawProducts),
+    [cleanRestaurantId, rawProducts]
+  );
+  const categories = useMemo(
+    () => selectIsolatedTenantItems(cleanRestaurantId, cleanRestaurantId, rawCategories),
+    [cleanRestaurantId, rawCategories]
+  );
+  const dailyMenus = useMemo(
+    () => selectIsolatedTenantItems(cleanRestaurantId, cleanRestaurantId, rawDailyMenus),
+    [cleanRestaurantId, rawDailyMenus]
+  );
+  const orders = useMemo(
+    () => selectIsolatedTenantItems(cleanRestaurantId, cleanRestaurantId, rawOrders),
+    [cleanRestaurantId, rawOrders]
+  );
+
+  const [tab, setTab] = useState<AdminTab>('dashboard');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
   const [ticketOrderId, setTicketOrderId] = useState<string | null>(null);
@@ -309,10 +474,6 @@ export function AdminPanel({
     pulseId: number;
     isTest?: boolean;
   } | null>(null);
-
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
 
   useEffect(() => {
     knownOrderIdsRef.current = null;
@@ -965,42 +1126,17 @@ export function AdminPanel({
       <div className="container">
         <div className="admin-panel-topbar">
           <div>
-            <span className="eyebrow">Administración Multi-Restaurante</span>
+            <span className="eyebrow">Cuenta privada del restaurante</span>
             <h2>Panel de control · {settings.name}</h2>
+            <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#6d5c50' }}>
+              Panel independiente: aquí solo ves y administras las ventas, cálculos, pedidos y
+              publicaciones de tu restaurante.
+            </p>
           </div>
 
           <div className="admin-panel-topbar-actions">
-            <div className="admin-restaurant-switcher">
-              <label htmlFor="admin-active-restaurant-select">Restaurante:</label>
-              <select
-                id="admin-active-restaurant-select"
-                value={restaurantId}
-                onChange={(e) => {
-                  onSelectRestaurant(e.target.value);
-                  const chosen = restaurants.find((r) => r.id === e.target.value);
-                  if (chosen) {
-                    onNotify(`Administrando "${chosen.name}"`);
-                  }
-                }}
-              >
-                {restaurants.map((rest) => (
-                  <option key={rest.id} value={rest.id}>
-                    {rest.name}
-                    {!rest.active ? ' (Oculto)' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button
-              type="button"
-              className="btn btn-gold btn-sm"
-              onClick={() => setTab('restaurants')}
-            >
-              <Plus size={14} />
-              <span>Restaurantes ({restaurants.length})</span>
-            </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={onExit}>
-              Volver al menú público
+              Cerrar sesión
             </button>
           </div>
         </div>
@@ -1257,7 +1393,6 @@ export function AdminPanel({
           {(
             [
               ['dashboard', 'Resumen'],
-              ['restaurants', `Restaurantes (${restaurants.length})`],
               ['orders', `Pedidos (${orders.length})`],
               ['tables', `Mesas (${configuredTableCount})`],
               ['products', `Carta (${products.length})`],
@@ -1635,6 +1770,17 @@ export function AdminPanel({
 
         {tab === 'products' && (
           <div>
+            <div className="admin-space-note" role="note">
+              <Store size={16} color="#ea580c" />
+              <div>
+                <strong>Publicación independiente de platos · {settings.name}</strong>
+                <span>
+                  Todos los platos activos que publiques aquí aparecen en el espacio propio de{' '}
+                  <b>{settings.name}</b> y también en el espacio unido de todos los restaurantes.
+                </span>
+              </div>
+            </div>
+
             <div style={{ marginBottom: '14px' }}>
               <button
                 type="button"
@@ -2063,119 +2209,154 @@ export function AdminPanel({
         )}
 
         {tab === 'daily' && (
-          <div className="modal-card" style={{ maxWidth: '600px' }}>
-            <form
-              className="form-grid"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                await saveDailyMenu(dailyForm, restaurantId);
-                onNotify('Menú del día guardado');
-              }}
-            >
-              <div className="field">
-                <label>Nombre del menú</label>
-                <input
-                  value={dailyForm.name}
-                  onChange={(e) => setDailyForm({ ...dailyForm, name: e.target.value })}
-                />
+          <div style={{ display: 'grid', gap: '14px', maxWidth: '640px' }}>
+            <div className="admin-space-note" role="note">
+              <Calendar size={16} color="#ea580c" />
+              <div>
+                <strong>Menú del día independiente · {settings.name}</strong>
+                <span>
+                  Este menú del día pertenece únicamente a <b>{settings.name}</b>. Cuando lo
+                  marcas como publicado, se muestra en tu espacio y en el espacio unido global.
+                </span>
               </div>
-              <div className="field">
-                <label>Fecha</label>
-                <input
-                  type="date"
-                  value={dailyForm.date}
-                  onChange={(e) => setDailyForm({ ...dailyForm, date: e.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label>Sopa</label>
-                <input
-                  value={dailyForm.sopa}
-                  onChange={(e) => setDailyForm({ ...dailyForm, sopa: e.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label>Principio</label>
-                <input
-                  value={dailyForm.principio}
-                  onChange={(e) =>
-                    setDailyForm({ ...dailyForm, principio: e.target.value })
-                  }
-                />
-              </div>
-              <div className="field">
-                <label>Proteína</label>
-                <input
-                  value={dailyForm.proteina}
-                  onChange={(e) =>
-                    setDailyForm({ ...dailyForm, proteina: e.target.value })
-                  }
-                />
-              </div>
-              <div className="field">
-                <label>Acompañamientos</label>
-                <input
-                  value={dailyForm.acompanamientos}
-                  onChange={(e) =>
-                    setDailyForm({ ...dailyForm, acompanamientos: e.target.value })
-                  }
-                />
-              </div>
-              <div className="field">
-                <label>Bebida</label>
-                <input
-                  value={dailyForm.bebida}
-                  onChange={(e) => setDailyForm({ ...dailyForm, bebida: e.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label>Precio</label>
-                <input
-                  type="number"
-                  value={dailyForm.price}
-                  onChange={(e) =>
-                    setDailyForm({ ...dailyForm, price: Number(e.target.value) || 0 })
-                  }
-                />
-              </div>
-              <ImageUploadField
-                label="Foto del menú del día"
-                inputId="daily-menu-image-url"
-                value={dailyForm.image}
-                onChange={(nextImage) => setDailyForm({ ...dailyForm, image: nextImage })}
-              />
-              <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                {dailyMenus[0] && (
-                  <button
-                    type="button"
-                    className="btn btn-danger-soft"
-                    onClick={async () => {
-                      await deleteDailyMenu(dailyMenus[0].id, restaurantId);
-                      onNotify('Menú del día eliminado');
-                    }}
-                  >
-                    Eliminar
-                  </button>
-                )}
-                <button type="submit" className="btn btn-gold">
-                  Guardar menú del día
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
+            </div>
 
-        {tab === 'restaurants' && (
-          <AdminRestaurantsPanel
-            restaurants={restaurants}
-            activeRestaurantId={restaurantId}
-            onSelectRestaurant={onSelectRestaurant}
-            onPreviewStorefront={(targetId) => {
-              onSelectRestaurant(targetId);
-              onExit();
-            }}
-            onNotify={onNotify}
-          />
+            <div className="modal-card" style={{ maxWidth: '100%' }}>
+              <form
+                className="form-grid"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await saveDailyMenu(dailyForm, restaurantId);
+                  onNotify(
+                    dailyForm.available
+                      ? 'Menú del día publicado en tu espacio y en la web'
+                      : 'Menú del día guardado (oculto)'
+                  );
+                }}
+              >
+                <div className="field">
+                  <label>Nombre del menú</label>
+                  <input
+                    value={dailyForm.name}
+                    onChange={(e) => setDailyForm({ ...dailyForm, name: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label>Fecha</label>
+                  <input
+                    type="date"
+                    value={dailyForm.date}
+                    onChange={(e) => setDailyForm({ ...dailyForm, date: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label>Sopa</label>
+                  <input
+                    value={dailyForm.sopa}
+                    onChange={(e) => setDailyForm({ ...dailyForm, sopa: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label>Principio</label>
+                  <input
+                    value={dailyForm.principio}
+                    onChange={(e) =>
+                      setDailyForm({ ...dailyForm, principio: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Proteína</label>
+                  <input
+                    value={dailyForm.proteina}
+                    onChange={(e) =>
+                      setDailyForm({ ...dailyForm, proteina: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Acompañamientos</label>
+                  <input
+                    value={dailyForm.acompanamientos}
+                    onChange={(e) =>
+                      setDailyForm({ ...dailyForm, acompanamientos: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Ensalada</label>
+                  <input
+                    value={dailyForm.ensalada}
+                    onChange={(e) =>
+                      setDailyForm({ ...dailyForm, ensalada: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Bebida</label>
+                  <input
+                    value={dailyForm.bebida}
+                    onChange={(e) => setDailyForm({ ...dailyForm, bebida: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label>Precio</label>
+                  <input
+                    type="number"
+                    value={dailyForm.price}
+                    onChange={(e) =>
+                      setDailyForm({ ...dailyForm, price: Number(e.target.value) || 0 })
+                    }
+                  />
+                </div>
+                <ImageUploadField
+                  label="Foto del menú del día"
+                  inputId="daily-menu-image-url"
+                  value={dailyForm.image}
+                  onChange={(nextImage) => setDailyForm({ ...dailyForm, image: nextImage })}
+                />
+                <label
+                  className="stock-checkbox-label"
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '12px',
+                    border: '1px solid #f2dfd0',
+                    background: '#fff7ef'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={dailyForm.available}
+                    onChange={(e) =>
+                      setDailyForm({ ...dailyForm, available: e.target.checked })
+                    }
+                  />
+                  <span>
+                    {dailyForm.available
+                      ? 'Publicado hoy (visible en tu espacio y en el espacio unido)'
+                      : 'Oculto (borrador privado, no visible al público)'}
+                  </span>
+                </label>
+                <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                  {dailyMenus[0] && (
+                    <button
+                      type="button"
+                      className="btn btn-danger-soft"
+                      onClick={async () => {
+                        await deleteDailyMenu(dailyMenus[0].id, restaurantId);
+                        onNotify('Menú del día eliminado');
+                      }}
+                    >
+                      Eliminar
+                    </button>
+                  )}
+                  <button type="submit" className="btn btn-gold">
+                    Guardar y publicar menú del día
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
         )}
 
         {tab === 'schedule' && (
@@ -2407,7 +2588,7 @@ export function AdminPanel({
                 />
               </div>
               <div className="field">
-                <label>Nuevo PIN administrativo</label>
+                <label>Contraseña / PIN de acceso de este restaurante</label>
                 <input
                   type="password"
                   value={settingsForm.adminPin}

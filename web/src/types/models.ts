@@ -1,11 +1,13 @@
 export interface Category {
   id: string;
+  restaurantId?: string;
   name: string;
   order: number;
 }
 
 export interface Product {
   id: string;
+  restaurantId?: string;
   name: string;
   categoryId: string;
   price: number;
@@ -20,6 +22,7 @@ export interface Product {
 
 export interface DailyMenu {
   id: string;
+  restaurantId?: string;
   date: string;
   name: string;
   image: string;
@@ -69,6 +72,7 @@ export interface OrderItem {
 
 export interface Order {
   id: string;
+  restaurantId?: string;
   code: string;
   customer: string;
   phone: string;
@@ -133,6 +137,23 @@ export interface RestaurantProfile {
   active: boolean;
   isDefault?: boolean;
   createdAt: number;
+}
+
+export type AdminSession =
+  | { role: 'restaurant'; restaurantId: string }
+  | { role: 'super_admin' };
+
+export interface PublishedCatalogEntry {
+  key: string;
+  kind: 'product' | 'daily_menu';
+  restaurant: RestaurantProfile;
+  title: string;
+  subtitle: string;
+  image: string;
+  price: number;
+  featured: boolean;
+  product?: Product;
+  dailyMenu?: DailyMenu;
 }
 
 export interface FirestoreSyncState {
