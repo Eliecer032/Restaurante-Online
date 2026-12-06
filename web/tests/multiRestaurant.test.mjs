@@ -298,4 +298,82 @@ test('buildPublishedCatalogEntries interleaves active restaurant publications an
   assert.equal(onlyMenus[0].title, 'Almuerzo Parrillero');
 });
 
+import {
+  buildSupportDiagnosticsText,
+  validateAdminPasswordChange
+} from '../src/utils/multiRestaurant.ts';
 
+test('validateAdminPasswordChange and buildSupportDiagnosticsText support AdminProfile securely', () => {
+  assert.equal(
+    validateAdminPasswordChange({
+      currentEntered: '',
+      expectedCurrent: '2398',
+      newPin: '5678',
+      confirmPin: '5678'
+    }).valid,
+    false
+  );
+
+  assert.equal(
+    validateAdminPasswordChange({
+      currentEntered: '0000',
+      expectedCurrent: '2398',
+      newPin: '5678',
+      confirmPin: '5678'
+    }).valid,
+    false
+  );
+
+  assert.equal(
+    validateAdminPasswordChange({
+      currentEntered: '2398',
+      expectedCurrent: '2398',
+      newPin: '123',
+      confirmPin: '123'
+    }).valid,
+    false
+  );
+
+  assert.equal(
+    validateAdminPasswordChange({
+      currentEntered: '2398',
+      expectedCurrent: '2398',
+      newPin: '5678',
+      confirmPin: '9999'
+    }).valid,
+    false
+  );
+
+  assert.equal(
+    validateAdminPasswordChange({
+      currentEntered: '2398',
+      expectedCurrent: '2398',
+      newPin: '2398',
+      confirmPin: '2398'
+    }).valid,
+    false
+  );
+
+  assert.deepEqual(
+    validateAdminPasswordChange({
+      currentEntered: ' 2398 ',
+      expectedCurrent: '2398',
+      newPin: ' 7741 ',
+      confirmPin: '7741'
+    }),
+    { valid: true, error: null }
+  );
+
+  const diagnostics = buildSupportDiagnosticsText({
+    restaurantId: 'parrilla-brasa',
+    restaurantName: 'La Brasa Urbana',
+    email: 'admin@brasa.co',
+    storefrontUrl: 'https://ejemplo.com/?r=parrilla-brasa',
+    adminLoginUrl: 'https://ejemplo.com/?r=parrilla-brasa&admin=1',
+    cloudSynced: true
+  });
+  assert.match(diagnostics, /ID Único: parrilla-brasa/);
+  assert.match(diagnostics, /La Brasa Urbana/);
+  assert.match(diagnostics, /admin@brasa\.co/);
+  assert.match(diagnostics, /Firestore Nube/);
+});

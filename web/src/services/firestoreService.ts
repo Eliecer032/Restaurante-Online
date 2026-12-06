@@ -1108,7 +1108,8 @@ export async function fetchRestaurantAdminPin(
 
 export async function updateRestaurantAdminPin(
   restaurantId: string,
-  nextPin: string
+  nextPin: string,
+  baseSettings?: RestaurantSettings
 ): Promise<void> {
   const cleanId = normalizeRestaurantId(restaurantId);
   const cleanPin = nextPin.trim();
@@ -1116,7 +1117,7 @@ export async function updateRestaurantAdminPin(
     throw new Error('La contraseña debe tener al menos 4 caracteres');
   }
 
-  const currentSettings = getScopedInitialState(cleanId).settings();
+  const currentSettings = baseSettings ?? getScopedInitialState(cleanId).settings();
   const updated: RestaurantSettings = {
     ...currentSettings,
     adminPin: cleanPin

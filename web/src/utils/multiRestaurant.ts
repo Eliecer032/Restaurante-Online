@@ -220,6 +220,64 @@ export function verifyPinMatch(enteredPin: string, expectedPin: string): boolean
   return cleanEntered.length > 0 && cleanExpected.length > 0 && cleanEntered === cleanExpected;
 }
 
+export interface PasswordChangeValidationResult {
+  valid: boolean;
+  error: string | null;
+}
+
+export function validateAdminPasswordChange(params: {
+  currentEntered: string;
+  expectedCurrent: string;
+  newPin: string;
+  confirmPin: string;
+}): PasswordChangeValidationResult {
+  const currentEntered = params.currentEntered.trim();
+  const expectedCurrent = params.expectedCurrent.trim();
+  const newPin = params.newPin.trim();
+  const confirmPin = params.confirmPin.trim();
+
+  if (!currentEntered) {
+    return { valid: false, error: 'Ingresa tu contraseña actual para confirmar el cambio.' };
+  }
+  if (!verifyPinMatch(currentEntered, expectedCurrent)) {
+    return { valid: false, error: 'La contraseña actual no coincide con la de este restaurante.' };
+  }
+  if (newPin.length < 4) {
+    return { valid: false, error: 'La nueva contraseña debe tener al menos 4 caracteres.' };
+  }
+  if (newPin !== confirmPin) {
+    return { valid: false, error: 'La confirmación no coincide con la nueva contraseña.' };
+  }
+  if (newPin === expectedCurrent) {
+    return { valid: false, error: 'La nueva contraseña debe ser diferente a la actual.' };
+  }
+  return { valid: true, error: null };
+}
+
+export function buildSupportDiagnosticsText(params: {
+  restaurantId: string;
+  restaurantName: string;
+  email?: string;
+  storefrontUrl?: string;
+  adminLoginUrl?: string;
+  cloudSynced?: boolean;
+}): string {
+  const cleanId = normalizeRestaurantId(params.restaurantId);
+  const lines = [
+    `Restaurante: ${params.restaurantName.trim() || cleanId}`,
+    `ID Único: ${cleanId}`,
+    `Cuenta / Email: ${params.email?.trim() || 'No registrado'}`,
+    `Sincronización: ${params.cloudSynced ? 'Firestore Nube' : 'Modo Local'}`
+  ];
+  if (params.storefrontUrl) {
+    lines.push(`Espacio público: ${params.storefrontUrl}`);
+  }
+  if (params.adminLoginUrl) {
+    lines.push(`Acceso admin: ${params.adminLoginUrl}`);
+  }
+  return lines.join('\n');
+}
+
 export function selectIsolatedTenantItems<T extends { restaurantId?: string }>(
   loadedRestaurantId: string,
   targetRestaurantId: string,

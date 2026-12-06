@@ -18,6 +18,7 @@ import {
   Star,
   Store,
   Trash2,
+  UserCheck,
   Utensils,
   UtensilsCrossed,
   Volume2,
@@ -88,6 +89,7 @@ import {
   verifyPinMatch
 } from '../utils/multiRestaurant';
 import { formatMoney } from '../utils/whatsapp';
+import { AdminProfile } from './AdminProfile';
 import { AdminSchedulePanel } from './AdminSchedulePanel';
 import { AdminWebPushSettingsSection } from './AdminWebPushSettingsSection';
 import { ImageUploadField } from './ImageUploadField';
@@ -357,7 +359,8 @@ export type AdminTab =
   | 'categories'
   | 'daily'
   | 'schedule'
-  | 'settings';
+  | 'settings'
+  | 'profile';
 type OrdersSyncStatus = 'ok' | 'syncing' | 'paused' | 'error';
 
 const ORDERS_POLL_SECONDS = 60;
@@ -1135,6 +1138,15 @@ export function AdminPanel({
           </div>
 
           <div className="admin-panel-topbar-actions">
+            <button
+              type="button"
+              className={`btn btn-sm ${tab === 'profile' ? 'btn-emerald' : 'btn-ghost'}`}
+              onClick={() => setTab('profile')}
+              title="Ver datos de cuenta, contraseña e ID único de soporte técnico"
+            >
+              <UserCheck size={14} />
+              Mi cuenta · ID: {cleanRestaurantId}
+            </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={onExit}>
               Cerrar sesión
             </button>
@@ -1399,7 +1411,8 @@ export function AdminPanel({
               ['categories', 'Categorías'],
               ['daily', 'Menú del día'],
               ['schedule', 'Horarios'],
-              ['settings', 'Configuración']
+              ['settings', 'Configuración'],
+              ['profile', 'Mi cuenta']
             ] as [AdminTab, string][]
           ).map(([key, label]) => (
             <button
@@ -2364,6 +2377,18 @@ export function AdminPanel({
             restaurantId={restaurantId}
             settings={settings}
             onNotify={onNotify}
+          />
+        )}
+
+        {tab === 'profile' && (
+          <AdminProfile
+            restaurantId={restaurantId}
+            settings={settings}
+            cloudSynced={cloudSyncActive}
+            productsCount={products.length}
+            ordersCount={orders.length}
+            onNotify={onNotify}
+            onOpenSettings={() => setTab('settings')}
           />
         )}
 
