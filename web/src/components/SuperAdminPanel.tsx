@@ -7,6 +7,8 @@ import { AdminRestaurantsPanel } from './AdminRestaurantsPanel';
 interface SuperAdminPanelProps {
   restaurants: RestaurantProfile[];
   onPreviewStorefront: (restaurantId: string) => void;
+  onManageRestaurant?: (restaurantId: string) => void;
+  onOpenAdminPanel?: () => void;
   onNotify: (msg: string) => void;
   onExit: () => void;
 }
@@ -16,6 +18,8 @@ type SuperAdminTab = 'restaurants' | 'security';
 export function SuperAdminPanel({
   restaurants,
   onPreviewStorefront,
+  onManageRestaurant,
+  onOpenAdminPanel,
   onNotify,
   onExit
 }: SuperAdminPanelProps) {
@@ -69,9 +73,21 @@ export function SuperAdminPanel({
             </p>
           </div>
 
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onExit}>
-            Volver a la web pública
-          </button>
+          <div className="admin-panel-topbar-actions">
+            {onOpenAdminPanel && (
+              <button
+                type="button"
+                className="btn btn-emerald btn-sm"
+                onClick={onOpenAdminPanel}
+              >
+                <Store size={14} />
+                Ir al Panel de Gestión
+              </button>
+            )}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onExit}>
+              Volver a la web pública
+            </button>
+          </div>
         </div>
 
         <div className="admin-tabs">
@@ -100,6 +116,7 @@ export function SuperAdminPanel({
           <AdminRestaurantsPanel
             restaurants={restaurants}
             onPreviewStorefront={onPreviewStorefront}
+            onManageRestaurant={onManageRestaurant}
             onNotify={onNotify}
           />
         )}

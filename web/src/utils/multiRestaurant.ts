@@ -220,6 +220,25 @@ export function verifyPinMatch(enteredPin: string, expectedPin: string): boolean
   return cleanEntered.length > 0 && cleanExpected.length > 0 && cleanEntered === cleanExpected;
 }
 
+export function isSuperAdminRole(role?: 'restaurant' | 'super_admin' | null): boolean {
+  return role === 'super_admin';
+}
+
+export function resolveManagedRestaurantSummary(
+  restaurants: readonly RestaurantProfile[],
+  restaurantId: string,
+  fallbackName?: string
+): { id: string; name: string; active: boolean; logo: string } {
+  const cleanId = normalizeRestaurantId(restaurantId);
+  const matched = restaurants.find((r) => normalizeRestaurantId(r.id) === cleanId);
+  return {
+    id: cleanId,
+    name: fallbackName?.trim() || matched?.name || cleanId,
+    active: matched ? matched.active : true,
+    logo: matched?.logo ?? ''
+  };
+}
+
 export interface PasswordChangeValidationResult {
   valid: boolean;
   error: string | null;

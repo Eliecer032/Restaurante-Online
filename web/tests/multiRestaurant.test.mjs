@@ -377,3 +377,31 @@ test('validateAdminPasswordChange and buildSupportDiagnosticsText support AdminP
   assert.match(diagnostics, /admin@brasa\.co/);
   assert.match(diagnostics, /Firestore Nube/);
 });
+
+import {
+  isSuperAdminRole,
+  resolveManagedRestaurantSummary
+} from '../src/utils/multiRestaurant.ts';
+
+test('isSuperAdminRole and resolveManagedRestaurantSummary govern AdminPanel header and dropdown visibility', () => {
+  assert.equal(isSuperAdminRole('super_admin'), true);
+  assert.equal(isSuperAdminRole('restaurant'), false);
+  assert.equal(isSuperAdminRole(null), false);
+  assert.equal(isSuperAdminRole(undefined), false);
+
+  const summary = resolveManagedRestaurantSummary(
+    sampleRestaurants,
+    'parrilla-brasa',
+    'La Brasa Urbana'
+  );
+  assert.deepEqual(summary, {
+    id: 'parrilla-brasa',
+    name: 'La Brasa Urbana',
+    active: true,
+    logo: ''
+  });
+
+  const inactiveSummary = resolveManagedRestaurantSummary(sampleRestaurants, 'sushi-oculto');
+  assert.equal(inactiveSummary.name, 'Sushi Pausado');
+  assert.equal(inactiveSummary.active, false);
+});

@@ -84,7 +84,9 @@ import {
   normalizeStock
 } from '../utils/productStock';
 import {
+  isSuperAdminRole,
   normalizeRestaurantId,
+  resolveManagedRestaurantSummary,
   selectIsolatedTenantItems,
   verifyPinMatch
 } from '../utils/multiRestaurant';
@@ -339,6 +341,8 @@ export function AdminPinModal({
 
 interface AdminPanelProps {
   restaurantId: string;
+  adminRole?: AdminSession['role'];
+  restaurants?: RestaurantProfile[];
   products: Product[];
   categories: Category[];
   dailyMenus: DailyMenu[];
@@ -346,6 +350,8 @@ interface AdminPanelProps {
   settings: RestaurantSettings;
   ordersSyncError?: string | null;
   cloudOrdersArrival?: { seq: number; orders: Order[] } | null;
+  onSelectRestaurant?: (restaurantId: string) => void;
+  onOpenPlatformAdmin?: () => void;
   onRefreshOrders?: () => Promise<Order[]>;
   onNotify: (msg: string) => void;
   onExit: () => void;
@@ -367,6 +373,8 @@ const ORDERS_POLL_SECONDS = 60;
 
 export function AdminPanel({
   restaurantId,
+  adminRole = 'restaurant',
+  restaurants = [],
   products: rawProducts,
   categories: rawCategories,
   dailyMenus: rawDailyMenus,
@@ -374,11 +382,18 @@ export function AdminPanel({
   settings,
   ordersSyncError = null,
   cloudOrdersArrival = null,
+  onSelectRestaurant,
+  onOpenPlatformAdmin,
   onRefreshOrders,
   onNotify,
   onExit
 }: AdminPanelProps) {
   const cleanRestaurantId = normalizeRestaurantId(restaurantId);
+  const isSuperAdmin = isSuperAdminRole(adminRole);
+  const managedSummary = useMemo(
+    () => resolveManagedRestaurantSummary(restaurants, cleanRestaurantId, settings.name),
+    [restaurants, cleanRestaurantId, settings.name]
+  );
   const products = useMemo(
     () => selectIsolatedTenantItems(cleanRestaurantId, cleanRestaurantId, rawProducts),
     [cleanRestaurantId, rawProducts]
@@ -1127,17 +1142,86 @@ export function AdminPanel({
   return (
     <section className="section">
       <div className="container">
-        <div className="admin-panel-topbar">
-          <div>
-            <span className="eyebrow">Cuenta privada del restaurante</span>
-            <h2>Panel de control · {settings.name}</h2>
-            <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#6d5c50' }}>
-              Panel independiente: aquí solo ves y administras las ventas, cálculos, pedidos y
-              publicaciones de tu restaurante.
-            </p>
+        <header
+          className="admin-panel-topbar admin-managed-header"
+          data-testid="admin-panel-header"
+        >
+          <div className="admin-managed-brand">
+            <div className="admin-managed-avatar" aria-hidden="true">
+              {managedSummary.logo ? (
+                <img src={managedSummary.logo} alt="" />
+              ) : (
+                <span>{managedSummary.name.slice(0, 1).toUpperCase() || 'R'}</span>
+              )}
+            </div>
+            <div>
+              <div className="admin-managed-badges">
+                <span className="eyebrow" style={{ marginBottom: 0 }}>
+                  {isSuperAdmin
+                    ? 'Super Admin · Modo Multitienda'
+                    : 'Cuenta privada del restaurante'}
+                </span>
+                <code className="multi-pin-code" style={{ fontSize: '0.72rem', padding: '2px 8px' }}>
+                  ID: {managedSummary.id}
+                </code>
+                {!managedSummary.active && (
+                  <span className="multi-pill is-inactive">Oculto al público</span>
+                )}
+              </div>
+              <h2 data-testid="admin-managed-restaurant-name">
+                Gestionando: {managedSummary.name}
+              </h2>
+              <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#6d5c50' }}>
+                {isSuperAdmin
+                  ? `Supervisión en vivo de "${managedSummary.name}". Cambia de restaurante en el selector superior para recargar sus datos.`
+                  : `Panel independiente de "${managedSummary.name}": ventas, cálculos, pedidos y publicaciones aislados.`}
+              </p>
+            </div>
           </div>
 
           <div className="admin-panel-topbar-actions">
+            {isSuperAdmin && restaurants.length > 0 && onSelectRestaurant && (
+              <div
+                className="admin-super-switcher"
+                data-testid="super-admin-restaurant-switcher"
+              >
+                <label htmlFor="super-admin-restaurant-select">
+                  <Store size={13} />
+                  <span>Cambiar restaurante</span>
+                </label>
+                <select
+                  id="super-admin-restaurant-select"
+                  data-testid="super-admin-restaurant-select"
+                  value={cleanRestaurantId}
+                  onChange={(e) => {
+                    const nextId = normalizeRestaurantId(e.target.value);
+                    if (nextId !== cleanRestaurantId) {
+                      onSelectRestaurant(nextId);
+                    }
+                  }}
+                >
+                  {restaurants.map((rest) => (
+                    <option key={rest.id} value={rest.id}>
+                      {rest.name}
+                      {!rest.active ? ' (Oculto)' : ''} · {rest.id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {isSuperAdmin && onOpenPlatformAdmin && (
+              <button
+                type="button"
+                className="btn btn-gold btn-sm"
+                onClick={onOpenPlatformAdmin}
+                data-testid="open-platform-admin-btn"
+              >
+                <ShieldCheck size={14} />
+                Cuentas y Plataforma
+              </button>
+            )}
+
             <button
               type="button"
               className={`btn btn-sm ${tab === 'profile' ? 'btn-emerald' : 'btn-ghost'}`}
@@ -1151,7 +1235,7 @@ export function AdminPanel({
               Cerrar sesión
             </button>
           </div>
-        </div>
+        </header>
 
         <div
           className={`orders-live-status status-${effectiveSyncStatus}`}

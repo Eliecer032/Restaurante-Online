@@ -119,6 +119,9 @@ export function App() {
       : false
   );
   const [pinModalMode, setPinModalMode] = useState<'restaurant' | 'super_admin'>('restaurant');
+  const [superAdminSurface, setSuperAdminSurface] = useState<'admin_panel' | 'platform'>(
+    'admin_panel'
+  );
 
   // Strict single-source tenant ID: when a restaurant admin is authenticated,
   // all subscriptions and data snapshots lock onto their authenticated restaurantId.
@@ -355,10 +358,14 @@ export function App() {
 
   const { products, categories, dailyMenus, orders, settings } = currentScopedData;
 
-  // Strictly isolate AdminPanel dataset by authenticated adminSession.restaurantId
+  // Strictly isolate AdminPanel dataset by authenticated restaurantId,
+  // or by the super_admin's activeRestaurantId (effectiveRestaurantId) via the existing subscriptions useEffect.
   const isolatedAdminData = useMemo(() => {
-    if (adminSession?.role !== 'restaurant') return null;
-    const authId = normalizeRestaurantId(adminSession.restaurantId);
+    if (!adminSession) return null;
+    const authId =
+      adminSession.role === 'restaurant'
+        ? normalizeRestaurantId(adminSession.restaurantId)
+        : effectiveRestaurantId;
     const fallback = getScopedInitialState(authId);
 
     return {
@@ -396,17 +403,19 @@ export function App() {
           ? { seq: cloudOrdersArrival.seq, orders: cloudOrdersArrival.orders }
           : null
     };
-  }, [adminSession, scopedSnapshot, cloudOrdersArrival]);
+  }, [adminSession, effectiveRestaurantId, scopedSnapshot, cloudOrdersArrival]);
 
   // Keep document title reflective of active session/restaurant
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    if (adminSession?.role === 'super_admin') {
+    if (adminSession?.role === 'super_admin' && superAdminSurface === 'platform') {
       document.title = 'Super Admin · Plataforma de Restaurantes';
+    } else if (adminSession?.role === 'super_admin') {
+      document.title = `Super Admin · ${settings.name || 'Restaurante Online'}`;
     } else {
       document.title = settings.name || 'Restaurante Online';
     }
-  }, [settings.name, adminSession]);
+  }, [settings.name, adminSession, superAdminSurface]);
 
   // Keep the directory profile synced with live settings changes
   const displayRestaurants = useMemo(() => {
@@ -496,6 +505,7 @@ export function App() {
           if (adminSession) {
             setAdminSession(null);
           } else {
+            setSuperAdminSurface('admin_panel');
             setPinModalMode('restaurant');
             setPinModalOpen(true);
           }
@@ -505,20 +515,32 @@ export function App() {
       {toast && <div className="toast">{toast}</div>}
 
       <main>
-        {adminSession?.role === 'super_admin' ? (
+        {adminSession?.role === 'super_admin' && superAdminSurface === 'platform' ? (
           <SuperAdminPanel
             restaurants={displayRestaurants}
             onPreviewStorefront={(targetId) => {
               setActiveRestaurantId(targetId);
               setAdminSession(null);
             }}
+            onManageRestaurant={(targetId) => {
+              const cleanId = normalizeRestaurantId(targetId);
+              setActiveRestaurantId(cleanId);
+              setSuperAdminSurface('admin_panel');
+              const target = restaurants.find((r) => normalizeRestaurantId(r.id) === cleanId);
+              if (target) {
+                notify(`Gestionando "${target.name}"`);
+              }
+            }}
+            onOpenAdminPanel={() => setSuperAdminSurface('admin_panel')}
             onNotify={notify}
             onExit={() => setAdminSession(null)}
           />
-        ) : isolatedAdminData ? (
+        ) : isolatedAdminData && adminSession ? (
           <AdminPanel
             key={isolatedAdminData.restaurantId}
             restaurantId={isolatedAdminData.restaurantId}
+            adminRole={adminSession.role}
+            restaurants={displayRestaurants}
             products={isolatedAdminData.products}
             categories={isolatedAdminData.categories}
             dailyMenus={isolatedAdminData.dailyMenus}
@@ -526,6 +548,19 @@ export function App() {
             settings={isolatedAdminData.settings}
             ordersSyncError={ordersSyncError}
             cloudOrdersArrival={isolatedAdminData.cloudArrival}
+            onSelectRestaurant={(nextId) => {
+              const cleanId = normalizeRestaurantId(nextId);
+              setActiveRestaurantId(cleanId);
+              const target = restaurants.find((r) => normalizeRestaurantId(r.id) === cleanId);
+              if (target) {
+                notify(`Cambiaste gestión a "${target.name}"`);
+              }
+            }}
+            onOpenPlatformAdmin={
+              adminSession.role === 'super_admin'
+                ? () => setSuperAdminSurface('platform')
+                : undefined
+            }
             onRefreshOrders={handleRefreshOrders}
             onNotify={notify}
             onExit={() => setAdminSession(null)}
@@ -715,6 +750,7 @@ export function App() {
         onClose={() => setDirectoryOpen(false)}
         onSelectRestaurant={handleSelectRestaurant}
         onOpenAdminRestaurants={() => {
+          setSuperAdminSurface('platform');
           setPinModalMode('super_admin');
           setPinModalOpen(true);
         }}
@@ -733,6 +769,9 @@ export function App() {
             setActiveRestaurantId(authRestaurantId);
             setAdminSession({ role: 'restaurant', restaurantId: authRestaurantId });
           } else {
+            if (pinModalMode !== 'super_admin') {
+              setSuperAdminSurface('admin_panel');
+            }
             setAdminSession(session);
           }
         }}

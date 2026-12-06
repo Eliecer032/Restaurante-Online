@@ -35,12 +35,14 @@ import { ImageUploadField } from './ImageUploadField';
 interface AdminRestaurantsPanelProps {
   restaurants: RestaurantProfile[];
   onPreviewStorefront: (restaurantId: string) => void;
+  onManageRestaurant?: (restaurantId: string) => void;
   onNotify: (msg: string) => void;
 }
 
 export function AdminRestaurantsPanel({
   restaurants,
   onPreviewStorefront,
+  onManageRestaurant,
   onNotify
 }: AdminRestaurantsPanelProps) {
   const [name, setName] = useState('');
@@ -369,6 +371,17 @@ export function AdminRestaurantsPanel({
                   </div>
 
                   <div className="multi-restaurant-actions">
+                    {onManageRestaurant && (
+                      <button
+                        type="button"
+                        className="btn btn-emerald btn-sm"
+                        onClick={() => onManageRestaurant(rest.id)}
+                      >
+                        <Store size={14} />
+                        <span>Gestionar panel</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       className="btn btn-gold btn-sm"
