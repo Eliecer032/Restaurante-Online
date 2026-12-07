@@ -56,7 +56,7 @@ export function TopNavbar({
             </div>
             <div className="brand-meta">
               <div className="brand-title-row">
-                <strong>{settings.name}</strong>
+                <strong className="brand-title">{settings.name}</strong>
                 <span
                   className={`open-status-badge ${openStatus.isOpen ? 'is-open' : 'is-closed'}`}
                   data-testid="restaurant-open-status-badge"
@@ -68,7 +68,7 @@ export function TopNavbar({
                   <span>{openStatus.badgeLabel}</span>
                 </span>
               </div>
-              <small>
+              <small className="brand-tagline">
                 {adminRole === 'super_admin'
                   ? 'Super Admin · Plataforma'
                   : isAdmin
@@ -102,7 +102,8 @@ export function TopNavbar({
               title="Explorar restaurantes de la plataforma"
             >
               <Building2 size={15} />
-              <span>Restaurantes ({restaurantCount})</span>
+              <span className="restaurant-nav-label">Restaurantes</span>
+              <span className="restaurant-nav-count">{restaurantCount}</span>
             </button>
           )}
           {telHref && (
@@ -138,14 +139,15 @@ export function TopNavbar({
               aria-label="Abrir carrito"
             >
               <ShoppingCart size={16} />
-              <span>Carrito</span>
+              <span className="cart-pill-label">Carrito</span>
               {cartCount > 0 && <span className="cart-badge">{cartCount}</span>}
             </button>
           )}
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-sm admin-nav-icon-btn"
             onClick={onToggleAdmin}
+            aria-label={isAdmin ? 'Salir de administración' : 'Panel administrativo'}
             title={isAdmin ? 'Salir de administración' : 'Panel administrativo'}
           >
             <ShieldCheck size={16} />
