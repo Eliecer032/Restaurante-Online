@@ -1140,7 +1140,7 @@ export function AdminPanel({
   const effectiveSyncStatus: OrdersSyncStatus = ordersSyncError ? 'error' : syncStatus;
 
   return (
-    <section className="section">
+    <section className="section admin-panel-section">
       <div className="container">
         <header
           className="admin-panel-topbar admin-managed-header"
@@ -1154,14 +1154,14 @@ export function AdminPanel({
                 <span>{managedSummary.name.slice(0, 1).toUpperCase() || 'R'}</span>
               )}
             </div>
-            <div>
+            <div className="admin-managed-info">
               <div className="admin-managed-badges">
-                <span className="eyebrow" style={{ marginBottom: 0 }}>
+                <span className="admin-managed-eyebrow">
                   {isSuperAdmin
                     ? 'Super Admin · Modo Multitienda'
                     : 'Cuenta privada del restaurante'}
                 </span>
-                <code className="multi-pin-code" style={{ fontSize: '0.72rem', padding: '2px 8px' }}>
+                <code className="admin-managed-id-pill">
                   ID: {managedSummary.id}
                 </code>
                 {!managedSummary.active && (
@@ -1171,7 +1171,7 @@ export function AdminPanel({
               <h2 data-testid="admin-managed-restaurant-name">
                 Gestionando: {managedSummary.name}
               </h2>
-              <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#6d5c50' }}>
+              <p className="admin-managed-subtitle">
                 {isSuperAdmin
                   ? `Supervisión en vivo de "${managedSummary.name}". Cambia de restaurante en el selector superior para recargar sus datos.`
                   : `Panel independiente de "${managedSummary.name}": ventas, cálculos, pedidos y publicaciones aislados.`}
@@ -1523,15 +1523,15 @@ export function AdminPanel({
             <div className="stats-grid">
               <div className="stat-card">
                 <div className="stat-value">{orders.length}</div>
-                <div style={{ fontSize: '0.8rem', color: '#6d5c50' }}>Pedidos totales</div>
+                <div className="admin-stat-label">Pedidos totales</div>
               </div>
               <div className="stat-card">
                 <div className="stat-value">{pendingOrders}</div>
-                <div style={{ fontSize: '0.8rem', color: '#6d5c50' }}>Pendientes</div>
+                <div className="admin-stat-label">Pendientes</div>
               </div>
               <div className="stat-card">
                 <div className="stat-value">{products.length}</div>
-                <div style={{ fontSize: '0.8rem', color: '#6d5c50' }}>Platos en carta</div>
+                <div className="admin-stat-label">Platos en carta</div>
               </div>
               <button
                 type="button"
@@ -1540,13 +1540,13 @@ export function AdminPanel({
                 title="Abrir mapa de calor de rotación y ocupación de mesas"
               >
                 <div className="stat-value">{configuredTableCount}</div>
-                <div style={{ fontSize: '0.8rem', color: '#6d5c50' }}>
+                <div className="admin-stat-label">
                   Mesas numeradas · Ver mapa →
                 </div>
               </button>
               <div className="stat-card">
                 <div className="stat-value">{formatMoney(totalSales, settings.currency)}</div>
-                <div style={{ fontSize: '0.8rem', color: '#6d5c50' }}>Ventas acumuladas</div>
+                <div className="admin-stat-label">Ventas acumuladas</div>
               </div>
             </div>
 

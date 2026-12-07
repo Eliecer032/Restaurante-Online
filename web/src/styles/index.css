@@ -5542,13 +5542,121 @@ textarea {
   flex-wrap: wrap;
 }
 
-/* AdminPanel Managed Header & Super Admin Switcher */
+/* AdminPanel Managed Header, Secondary UI Contrast & Super Admin Switcher */
+.admin-panel-section {
+  background: #f9f7f4;
+  min-height: calc(100vh - 68px);
+}
+
+.admin-panel-section .btn-ghost {
+  background: #f6f3ef;
+  border-color: #e0d7ce;
+  color: #261c15;
+}
+
+.admin-panel-section .btn-ghost:hover {
+  background: #ece6df;
+  border-color: #d2c6ba;
+}
+
+.admin-panel-section .orders-live-status,
+.admin-panel-section .stat-card,
+.admin-panel-section .order-card,
+.admin-panel-section .date-filter-card,
+.admin-panel-section .ticket-toolbar,
+.admin-panel-section .analytics-card,
+.admin-panel-section .empty-orders-card {
+  background: #ffffff;
+  border-color: #e6ded6;
+  box-shadow: 0 2px 10px rgba(24, 16, 11, 0.04);
+}
+
+.admin-panel-section .orders-live-meta,
+.admin-panel-section .date-filter-count,
+.admin-panel-section .analytics-subtitle,
+.admin-panel-section .analytics-kpi span,
+.admin-panel-section .analytics-kpi small {
+  color: #4f4036;
+}
+
+.admin-panel-section .analytics-kpi {
+  background: #faf8f5;
+  border-color: #e8e0d8;
+}
+
+.admin-panel-section .admin-push-callout {
+  background: #ffffff;
+  border: 1px solid #e6ded6;
+  border-left: 3px solid var(--green);
+  box-shadow: 0 2px 10px rgba(24, 16, 11, 0.04);
+}
+
+.admin-panel-section .admin-push-callout-copy strong {
+  color: #1f1712;
+}
+
+.admin-panel-section .admin-push-callout-copy span {
+  color: #4f4036;
+}
+
+.admin-panel-section .admin-tabs .chip {
+  background: #ffffff;
+  border-color: #dfd6cd;
+  color: #33271f;
+}
+
+.admin-panel-section .admin-tabs .chip:hover:not(.active) {
+  background: #f5f1ec;
+  border-color: #cfc3b7;
+}
+
+.admin-panel-section .admin-tabs .chip.active {
+  background: var(--green);
+  border-color: var(--green);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(234, 88, 12, 0.22);
+}
+
+.admin-panel-section .admin-space-note {
+  background: #fdfaf6;
+  border: 1px solid #eadccf;
+  border-left: 3px solid var(--green);
+  color: #3d2718;
+}
+
+.admin-panel-section .admin-profile-hero-card,
+.admin-panel-section .admin-profile-card {
+  background: #ffffff;
+  border-color: #e5ddd5;
+  box-shadow: 0 4px 16px rgba(24, 16, 11, 0.04);
+}
+
+.admin-panel-section .admin-support-id-box {
+  background: #faf8f5;
+  border-color: #e6ded6;
+}
+
+.admin-panel-section .admin-profile-sub,
+.admin-panel-section .admin-support-id-label span,
+.admin-panel-section .admin-profile-security-copy {
+  color: #4f4036;
+}
+
+.admin-stat-label {
+  margin-top: 2px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: #4f4036;
+}
+
 .admin-managed-header {
-  background: linear-gradient(135deg, #fffaf5 0%, #ffffff 100%);
-  border: 1px solid rgba(234, 88, 12, 0.22);
+  background: #ffffff;
+  border: 1px solid #e5ddd5;
+  border-top: 3px solid var(--green);
   border-radius: 18px;
-  padding: 16px 18px;
-  box-shadow: 0 8px 22px rgba(234, 88, 12, 0.06);
+  padding: 18px 20px;
+  box-shadow: 0 4px 18px rgba(24, 16, 11, 0.05);
+  align-items: center;
 }
 
 .admin-managed-brand {
@@ -5559,12 +5667,32 @@ textarea {
   min-width: 0;
 }
 
+.admin-managed-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-managed-info h2 {
+  color: #1c140f;
+  font-size: clamp(1.25rem, 2.2vw, 1.55rem);
+  letter-spacing: -0.01em;
+}
+
+.admin-managed-subtitle {
+  margin: 5px 0 0;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: #4f4036;
+  max-width: 66ch;
+}
+
 .admin-managed-avatar {
   width: 52px;
   height: 52px;
   border-radius: 14px;
   background: linear-gradient(135deg, var(--green) 0%, var(--green-2) 100%);
   color: #ffffff;
+  border: 2px solid #ffedd5;
   display: grid;
   place-items: center;
   font-family: 'Playfair Display', Georgia, serif;
@@ -5572,7 +5700,7 @@ textarea {
   font-weight: 700;
   overflow: hidden;
   flex-shrink: 0;
-  box-shadow: 0 6px 14px rgba(234, 88, 12, 0.18);
+  box-shadow: 0 3px 10px rgba(234, 88, 12, 0.14);
 }
 
 .admin-managed-avatar img {
@@ -5586,17 +5714,45 @@ textarea {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
+}
+
+.admin-managed-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #fff4ea;
+  border: 1px solid #f7d9be;
+  color: #9a3412;
+  font-size: 0.71rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.admin-managed-id-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 8px;
+  background: #f4f0eb;
+  border: 1px solid #e2d9d0;
+  color: #362a22;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
 
 .admin-super-switcher {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 6px 10px;
+  padding: 7px 11px;
   border-radius: 12px;
-  background: #fff7ed;
-  border: 1px solid rgba(234, 88, 12, 0.3);
+  background: #f7f4f0;
+  border: 1px solid #e2d9d0;
   min-width: 240px;
 }
 
@@ -5604,27 +5760,28 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-size: 0.7rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--green-2);
+  color: #4f4036;
 }
 
 .admin-super-switcher select {
   width: 100%;
   padding: 6px 10px;
   border-radius: 8px;
-  border: 1px solid #fed7aa;
+  border: 1px solid #d5cbc1;
   background: #ffffff;
-  color: var(--ink);
+  color: #1c140f;
   font-size: 0.85rem;
   font-weight: 700;
   cursor: pointer;
 }
 
 .admin-super-switcher select:focus {
-  outline: 2px solid rgba(234, 88, 12, 0.35);
+  outline: 2px solid rgba(234, 88, 12, 0.25);
   border-color: var(--green);
 }
+
 
