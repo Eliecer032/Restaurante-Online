@@ -1,13 +1,17 @@
 import {
   AlertTriangle,
+  ArrowRight,
   Bell,
   BellOff,
   BellRing,
   Calendar,
   Check,
+  Clock,
   Eye,
   EyeOff,
   Lock,
+  Mic,
+  MicOff,
   Minus,
   Package,
   Plus,
@@ -53,7 +57,15 @@ import {
   type RestaurantProfile,
   type RestaurantSettings
 } from '../types/models';
-import { filterOrdersByDateRange, formatLocalDateInput } from '../utils/orderFilters';
+import {
+  detectStatusUpdatedOrders,
+  filterOrdersByDateRange,
+  formatLocalDateInput,
+  getOrderCardStatusPulseClass,
+  isHistoricalOrder,
+  summarizePendingAttentionOrders,
+  type OrderStatusPulseEntry
+} from '../utils/orderFilters';
 import { formatTicketDateTime } from '../utils/orderTicket';
 import {
   getSoundAlertPreference,
@@ -61,6 +73,19 @@ import {
   saveSoundAlertPreference,
   unlockAudioAlert
 } from '../utils/soundAlert';
+import {
+  formatVoiceVolumePercent,
+  getVoiceAlertPreference,
+  getVoiceAlertVolume,
+  isVoiceAlertSupported,
+  normalizeVoiceVolume,
+  saveVoiceAlertPreference,
+  saveVoiceAlertVolume,
+  speakNewOrderVoiceAlert,
+  speakVoiceMessage,
+  stopVoiceAlert,
+  unlockVoiceAlert
+} from '../utils/voiceAlert';
 import {
   disableAndUnsubscribeWebPush,
   formatAdminTabTitle,
@@ -96,6 +121,7 @@ import { AdminSchedulePanel } from './AdminSchedulePanel';
 import { AdminWebPushSettingsSection } from './AdminWebPushSettingsSection';
 import { ImageUploadField } from './ImageUploadField';
 import { OrderDetailModal } from './OrderDetailModal';
+import { OrderHistory } from './OrderHistory';
 import { OrderTicketModal } from './OrderTicketModal';
 import { SalesAnalyticsPanel } from './SalesAnalyticsPanel';
 import { TableHeatmapPanel } from './TableHeatmapPanel';
@@ -360,6 +386,7 @@ interface AdminPanelProps {
 export type AdminTab =
   | 'dashboard'
   | 'orders'
+  | 'history'
   | 'tables'
   | 'products'
   | 'categories'
@@ -419,10 +446,16 @@ export function AdminPanel({
   const [orderStartDate, setOrderStartDate] = useState<string>('');
   const [orderEndDate, setOrderEndDate] = useState<string>('');
   const [serviceFilter, setServiceFilter] = useState<string>('all');
+  const [pendingOnlyFilter, setPendingOnlyFilter] = useState<boolean>(false);
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState<boolean>(true);
   const [soundAlertEnabled, setSoundAlertEnabled] = useState<boolean>(() =>
     getSoundAlertPreference()
   );
+  const [voiceAlertEnabled, setVoiceAlertEnabled] = useState<boolean>(() =>
+    getVoiceAlertPreference()
+  );
+  const [voiceVolume, setVoiceVolume] = useState<number>(() => getVoiceAlertVolume());
+  const voiceSupported = isVoiceAlertSupported();
   const [webPushEnabled, setWebPushEnabled] = useState<boolean>(() => getWebPushPreference());
   const [pushPermission, setPushPermission] = useState<WebPushPermissionState>(() =>
     getNotificationPermission()
@@ -469,6 +502,10 @@ export function AdminPanel({
   const alertedPendingOrderIdsRef = useRef<Set<string> | null>(null);
   const lastHandledArrivalSeqRef = useRef<number>(0);
   const soundAlertEnabledRef = useRef<boolean>(soundAlertEnabled);
+  const voiceAlertEnabledRef = useRef<boolean>(voiceAlertEnabled);
+  voiceAlertEnabledRef.current = voiceAlertEnabled;
+  const voiceVolumeRef = useRef<number>(voiceVolume);
+  voiceVolumeRef.current = voiceVolume;
   const webPushEnabledRef = useRef<boolean>(webPushEnabled);
   webPushEnabledRef.current = webPushEnabled;
   const pushPermissionRef = useRef<WebPushPermissionState>(pushPermission);
@@ -481,9 +518,14 @@ export function AdminPanel({
   const tabRef = useRef<AdminTab>(tab);
   tabRef.current = tab;
   const fadeTimersRef = useRef<number[]>([]);
+  const previousOrderStatusesRef = useRef<Map<string, OrderStatus> | null>(null);
+  const statusPulseTimersRef = useRef<Map<string, number>>(new Map());
   const [freshlyArrivedOrderIds, setFreshlyArrivedOrderIds] = useState<Set<string>>(
     () => new Set()
   );
+  const [statusPulsesByOrderId, setStatusPulsesByOrderId] = useState<
+    Record<string, OrderStatusPulseEntry>
+  >({});
   const [unreadCloudOrdersCount, setUnreadCloudOrdersCount] = useState<number>(0);
   const [backgroundAlertsCount, setBackgroundAlertsCount] = useState<number>(0);
   const [visualOrderAlert, setVisualOrderAlert] = useState<{
@@ -496,15 +538,23 @@ export function AdminPanel({
   useEffect(() => {
     knownOrderIdsRef.current = null;
     alertedPendingOrderIdsRef.current = null;
+    previousOrderStatusesRef.current = null;
     lastHandledArrivalSeqRef.current = 0;
+    for (const timerId of statusPulseTimersRef.current.values()) {
+      window.clearTimeout(timerId);
+    }
+    statusPulseTimersRef.current.clear();
+    stopVoiceAlert();
     setVisualOrderAlert(null);
     setUnreadCloudOrdersCount(0);
     setFreshlyArrivedOrderIds(new Set());
+    setStatusPulsesByOrderId({});
     setEditingProduct(null);
     setDetailOrderId(null);
     setTicketOrderId(null);
     setSelectedPrintOrderId('');
     setServiceFilter('all');
+    setPendingOnlyFilter(false);
     setSettingsForm(settings);
     setPaymentsText(settings.payments.join(', '));
   }, [restaurantId]);
@@ -542,8 +592,54 @@ export function AdminPanel({
       for (const timerId of fadeTimersRef.current) {
         window.clearTimeout(timerId);
       }
+      for (const timerId of statusPulseTimersRef.current.values()) {
+        window.clearTimeout(timerId);
+      }
+      statusPulseTimersRef.current.clear();
+      stopVoiceAlert();
     };
   }, []);
+
+  const triggerOrderStatusPulse = useCallback(
+    (updates: Array<{ id: string; status: OrderStatus }>, syncPreviousMap = false) => {
+      if (updates.length === 0) return;
+
+      if (syncPreviousMap && previousOrderStatusesRef.current) {
+        for (const item of updates) {
+          previousOrderStatusesRef.current.set(item.id, item.status);
+        }
+      }
+
+      setStatusPulsesByOrderId((prev) => {
+        const next = { ...prev };
+        for (const item of updates) {
+          const nextSeq = (prev[item.id]?.pulseSeq ?? 0) + 1;
+          next[item.id] = { status: item.status, pulseSeq: nextSeq };
+
+          const prevTimer = statusPulseTimersRef.current.get(item.id);
+          if (prevTimer !== undefined) {
+            window.clearTimeout(prevTimer);
+          }
+
+          const timerId = window.setTimeout(() => {
+            statusPulseTimersRef.current.delete(item.id);
+            setStatusPulsesByOrderId((current) => {
+              if (current[item.id]?.pulseSeq !== nextSeq) {
+                return current;
+              }
+              const trimmed = { ...current };
+              delete trimmed[item.id];
+              return trimmed;
+            });
+          }, 1900);
+
+          statusPulseTimersRef.current.set(item.id, timerId);
+        }
+        return next;
+      });
+    },
+    []
+  );
 
   const markOrdersFadeIn = useCallback((ids: string[]) => {
     if (ids.length === 0) return;
@@ -568,10 +664,15 @@ export function AdminPanel({
 
   useEffect(() => {
     soundAlertEnabledRef.current = soundAlertEnabled;
-    if (!soundAlertEnabled) return;
+    if (!soundAlertEnabled && !voiceAlertEnabled) return;
 
     const handleFirstInteraction = () => {
-      void unlockAudioAlert();
+      if (soundAlertEnabled) {
+        void unlockAudioAlert();
+      }
+      if (voiceAlertEnabled) {
+        unlockVoiceAlert();
+      }
     };
     window.addEventListener('pointerdown', handleFirstInteraction, { once: true });
     window.addEventListener('keydown', handleFirstInteraction, { once: true });
@@ -579,7 +680,7 @@ export function AdminPanel({
       window.removeEventListener('pointerdown', handleFirstInteraction);
       window.removeEventListener('keydown', handleFirstInteraction);
     };
-  }, [soundAlertEnabled]);
+  }, [soundAlertEnabled, voiceAlertEnabled]);
 
   const notifyAndAlertNewPendingOrders = useCallback(
     (candidates: Order[]) => {
@@ -601,6 +702,14 @@ export function AdminPanel({
 
       if (soundAlertEnabledRef.current && alertBatch.length > 0) {
         void playNewOrderAlert();
+      }
+
+      if (voiceAlertEnabledRef.current && voiceVolumeRef.current > 0 && alertBatch.length > 0) {
+        void speakNewOrderVoiceAlert(alertBatch, {
+          restaurantName: managedSummary.name,
+          delayMs: soundAlertEnabledRef.current ? 320 : 0,
+          volume: voiceVolumeRef.current
+        });
       }
 
       if (webPushEnabledRef.current && pushPermissionRef.current === 'granted') {
@@ -637,7 +746,7 @@ export function AdminPanel({
           : ' · Domicilio';
       onNotify(`Nuevo pedido #${latest.code} · ${latest.customer}${serviceInfo}`);
     },
-    [markOrdersFadeIn, onNotify, settings.currency]
+    [managedSummary.name, markOrdersFadeIn, onNotify, settings.currency]
   );
 
   useEffect(() => {
@@ -656,6 +765,19 @@ export function AdminPanel({
   }, [cloudOrdersArrival, notifyAndAlertNewPendingOrders]);
 
   useEffect(() => {
+    if (previousOrderStatusesRef.current === null) {
+      previousOrderStatusesRef.current = new Map(orders.map((o) => [o.id, o.status]));
+    } else {
+      const changedStatuses = detectStatusUpdatedOrders(
+        previousOrderStatusesRef.current,
+        orders
+      );
+      previousOrderStatusesRef.current = new Map(orders.map((o) => [o.id, o.status]));
+      if (changedStatuses.length > 0) {
+        triggerOrderStatusPulse(changedStatuses);
+      }
+    }
+
     if (knownOrderIdsRef.current === null) {
       knownOrderIdsRef.current = new Set(orders.map((o) => o.id));
       alertedPendingOrderIdsRef.current = new Set(orders.map((o) => o.id));
@@ -669,7 +791,7 @@ export function AdminPanel({
     if (newlyArrived.length > 0) {
       notifyAndAlertNewPendingOrders(newlyArrived);
     }
-  }, [orders, notifyAndAlertNewPendingOrders]);
+  }, [orders, notifyAndAlertNewPendingOrders, triggerOrderStatusPulse]);
 
   const runOrdersRefresh = useCallback(
     async (manual = false) => {
@@ -723,6 +845,79 @@ export function AdminPanel({
     } else {
       onNotify('Alerta sonora desactivada');
     }
+  };
+
+  const handleToggleVoiceAlert = async () => {
+    if (!voiceSupported) {
+      onNotify('Este navegador no soporta avisos por voz');
+      return;
+    }
+
+    const next = !voiceAlertEnabled;
+    setVoiceAlertEnabled(next);
+    voiceAlertEnabledRef.current = next;
+    saveVoiceAlertPreference(next);
+
+    if (next) {
+      let effectiveVol = voiceVolumeRef.current;
+      if (effectiveVol <= 0) {
+        effectiveVol = 0.8;
+        setVoiceVolume(effectiveVol);
+        voiceVolumeRef.current = effectiveVol;
+        saveVoiceAlertVolume(effectiveVol);
+      }
+      unlockVoiceAlert();
+      const spoken = await speakVoiceMessage(
+        `Voz de aviso activada en ${managedSummary.name}. Te avisaré cada nuevo pedido entrante.`,
+        { volume: effectiveVol }
+      );
+      onNotify(
+        spoken
+          ? 'Voz de aviso activada para nuevos pedidos entrantes'
+          : 'Voz activada (verifica el volumen del dispositivo)'
+      );
+    } else {
+      stopVoiceAlert();
+      onNotify('Voz de aviso desactivada');
+    }
+  };
+
+  const handleChangeVoiceVolume = (nextRawVolume: number) => {
+    const normalized = normalizeVoiceVolume(nextRawVolume);
+    setVoiceVolume(normalized);
+    voiceVolumeRef.current = normalized;
+    saveVoiceAlertVolume(normalized);
+
+    if (normalized <= 0) {
+      stopVoiceAlert();
+      onNotify('Voz de notificación silenciada (0%)');
+    } else if (!voiceAlertEnabledRef.current) {
+      setVoiceAlertEnabled(true);
+      voiceAlertEnabledRef.current = true;
+      saveVoiceAlertPreference(true);
+    }
+  };
+
+  const handleTestVoiceVolume = async () => {
+    if (!voiceSupported) {
+      onNotify('Este navegador no soporta avisos por voz');
+      return;
+    }
+    if (voiceVolumeRef.current <= 0) {
+      onNotify('La voz está silenciada (0%). Sube el control deslizante para probarla.');
+      return;
+    }
+    unlockVoiceAlert();
+    const pct = formatVoiceVolumePercent(voiceVolumeRef.current);
+    const spoken = await speakVoiceMessage(
+      `Prueba de volumen al ${pct} por ciento. Nuevo pedido entrante en ${managedSummary.name}.`,
+      { volume: voiceVolumeRef.current }
+    );
+    onNotify(
+      spoken
+        ? `Probando voz al ${pct}%`
+        : 'No se pudo reproducir la voz de prueba en este navegador'
+    );
   };
 
   const handleToggleWebPush = async () => {
@@ -800,6 +995,9 @@ export function AdminPanel({
 
   const handleTestWebPushAlert = async () => {
     await unlockAudioAlert();
+    if (voiceAlertEnabledRef.current) {
+      unlockVoiceAlert();
+    }
     const played = await playNewOrderAlert();
     const previewOrder: Order = ordersRef.current[0] || {
       id: 'preview_order',
@@ -818,6 +1016,16 @@ export function AdminPanel({
       status: 'PENDIENTE',
       createdAt: Date.now()
     };
+
+    const spoken =
+      voiceAlertEnabledRef.current && voiceVolumeRef.current > 0
+        ? await speakNewOrderVoiceAlert([previewOrder], {
+            restaurantName: managedSummary.name,
+            isTest: true,
+            delayMs: played ? 320 : 0,
+            volume: voiceVolumeRef.current
+          })
+        : false;
 
     const currentPermission = getNotificationPermission();
     setPushPermission(currentPermission);
@@ -857,8 +1065,16 @@ export function AdminPanel({
       isTest: true
     });
 
-    if (pushSent && played) {
-      onNotify('Prueba Push visual y sonora enviada');
+    if (pushSent && (played || spoken)) {
+      onNotify(
+        spoken
+          ? 'Prueba Push, sonido y voz enviada'
+          : 'Prueba Push visual y sonora enviada'
+      );
+    } else if (spoken && played) {
+      onNotify('Prueba de timbre y aviso por voz reproducida');
+    } else if (spoken) {
+      onNotify('Prueba de aviso por voz reproducida');
     } else if (pushSent) {
       onNotify('Notificación Push enviada (revisa el volumen para el sonido)');
     } else if (!played) {
@@ -1085,24 +1301,28 @@ export function AdminPanel({
   );
 
   const filteredOrders = useMemo(() => {
-    if (serviceFilter === 'all') return dateFilteredOrders;
+    let base = dateFilteredOrders;
+    if (pendingOnlyFilter) {
+      base = base.filter((o) => o.status === 'PENDIENTE');
+    }
+    if (serviceFilter === 'all') return base;
     if (serviceFilter === 'domicilio') {
-      return dateFilteredOrders.filter((o) => o.deliveryType === 'domicilio');
+      return base.filter((o) => o.deliveryType === 'domicilio');
     }
     if (serviceFilter === 'recoger') {
-      return dateFilteredOrders.filter((o) => o.deliveryType === 'recoger');
+      return base.filter((o) => o.deliveryType === 'recoger');
     }
     if (serviceFilter === 'mesa') {
-      return dateFilteredOrders.filter((o) => o.deliveryType === 'mesa');
+      return base.filter((o) => o.deliveryType === 'mesa');
     }
     if (serviceFilter.startsWith('mesa:')) {
       const targetTable = Number(serviceFilter.slice(5));
-      return dateFilteredOrders.filter(
+      return base.filter(
         (o) => o.deliveryType === 'mesa' && o.tableNumber === targetTable
       );
     }
-    return dateFilteredOrders;
-  }, [dateFilteredOrders, serviceFilter]);
+    return base;
+  }, [dateFilteredOrders, pendingOnlyFilter, serviceFilter]);
 
   const hasDateFilter = Boolean(orderStartDate || orderEndDate);
   const configuredTableCount = Math.max(0, Math.floor(settings.tableCount || 0));
@@ -1131,13 +1351,61 @@ export function AdminPanel({
     setOrderEndDate(todayStr);
   };
 
-  const pendingOrders = orders.filter((o) => o.status === 'PENDIENTE').length;
+  const pendingSummary = useMemo(
+    () => summarizePendingAttentionOrders(orders),
+    [orders]
+  );
+  const pendingOrders = pendingSummary.pendingCount;
+  const previousPendingCountRef = useRef<number | null>(null);
+  const [pendingCountIncreased, setPendingCountIncreased] = useState(false);
+
+  useEffect(() => {
+    previousPendingCountRef.current = null;
+    setPendingCountIncreased(false);
+  }, [cleanRestaurantId]);
+
+  useEffect(() => {
+    if (previousPendingCountRef.current === null) {
+      previousPendingCountRef.current = pendingOrders;
+      return;
+    }
+    if (pendingOrders > previousPendingCountRef.current) {
+      setPendingCountIncreased(true);
+      const timerId = window.setTimeout(() => setPendingCountIncreased(false), 1600);
+      previousPendingCountRef.current = pendingOrders;
+      return () => window.clearTimeout(timerId);
+    }
+    previousPendingCountRef.current = pendingOrders;
+  }, [pendingOrders]);
+
+  const historicalOrdersCount = useMemo(
+    () => orders.filter(isHistoricalOrder).length,
+    [orders]
+  );
   const totalSales = orders
     .filter((o) => o.status !== 'CANCELADO')
     .reduce((sum, o) => sum + o.total, 0);
 
   const cloudSyncActive = isFirebaseConfigured();
   const effectiveSyncStatus: OrdersSyncStatus = ordersSyncError ? 'error' : syncStatus;
+
+  const handleOpenPendingOrders = () => {
+    setTab('orders');
+    setUnreadCloudOrdersCount(0);
+    if (pendingOrders > 0) {
+      setPendingOnlyFilter(true);
+      setOrderStartDate('');
+      setOrderEndDate('');
+      setServiceFilter('all');
+    } else {
+      setPendingOnlyFilter(false);
+    }
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById('admin-orders-panel')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
 
   return (
     <section className="section admin-panel-section">
@@ -1311,14 +1579,49 @@ export function AdminPanel({
               {soundAlertEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
               {soundAlertEnabled ? 'Sonido: ON' : 'Sonido: OFF'}
             </button>
-            {(soundAlertEnabled || (pushPermission === 'granted' && webPushEnabled)) && (
+            <button
+              type="button"
+              className={`btn btn-sm ${
+                voiceSupported && voiceAlertEnabled && voiceVolume > 0
+                  ? 'btn-gold'
+                  : 'btn-ghost'
+              }`}
+              aria-pressed={voiceSupported ? voiceAlertEnabled && voiceVolume > 0 : false}
+              onClick={() => void handleToggleVoiceAlert()}
+              data-testid="toggle-voice-alert-btn"
+              title={
+                !voiceSupported
+                  ? 'Este navegador no soporta síntesis de voz'
+                  : voiceVolume <= 0
+                  ? 'Voz silenciada al 0% · haz clic para activar'
+                  : voiceAlertEnabled
+                  ? `Voz activa al ${formatVoiceVolumePercent(voiceVolume)}% · haz clic para desactivar`
+                  : 'Activar voz que anuncia cada nuevo pedido entrante'
+              }
+            >
+              {voiceSupported && voiceAlertEnabled && voiceVolume > 0 ? (
+                <Mic size={14} />
+              ) : (
+                <MicOff size={14} />
+              )}
+              {!voiceSupported
+                ? 'Sin voz'
+                : !voiceAlertEnabled
+                ? 'Voz: OFF'
+                : voiceVolume <= 0
+                ? 'Voz: 0%'
+                : `Voz: ${formatVoiceVolumePercent(voiceVolume)}%`}
+            </button>
+            {(soundAlertEnabled ||
+              (voiceSupported && voiceAlertEnabled) ||
+              (pushPermission === 'granted' && webPushEnabled)) && (
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => void handleTestWebPushAlert()}
-                title="Probar notificación Push del navegador y alerta sonora"
+                title="Probar notificación Push, timbre y aviso por voz"
               >
-                Probar Push
+                Probar aviso
               </button>
             )}
             <button
@@ -1460,6 +1763,10 @@ export function AdminPanel({
                             primaryAlertOrder,
                             restaurantId
                           );
+                          triggerOrderStatusPulse(
+                            [{ id: primaryAlertOrder.id, status: 'CONFIRMADO' }],
+                            true
+                          );
                           await onRefreshOrders?.();
                           setVisualOrderAlert(null);
                           onNotify(`Pedido #${primaryAlertOrder.code} confirmado`);
@@ -1485,38 +1792,124 @@ export function AdminPanel({
           );
         })()}
 
-        <div className="admin-tabs">
-          {(
-            [
-              ['dashboard', 'Resumen'],
-              ['orders', `Pedidos (${orders.length})`],
-              ['tables', `Mesas (${configuredTableCount})`],
-              ['products', `Carta (${products.length})`],
-              ['categories', 'Categorías'],
-              ['daily', 'Menú del día'],
-              ['schedule', 'Horarios'],
-              ['settings', 'Configuración'],
-              ['profile', 'Mi cuenta']
-            ] as [AdminTab, string][]
-          ).map(([key, label]) => (
+        <div className="admin-workspace">
+          <aside className="admin-sidebar" aria-label="Barra lateral de administración">
             <button
-              key={key}
               type="button"
-              className={`chip ${tab === key ? 'active' : ''}`}
-              onClick={() => {
-                setTab(key);
-                if (key === 'orders') {
-                  setUnreadCloudOrdersCount(0);
-                }
-              }}
+              className={`admin-pending-float-card ${
+                pendingOrders > 0 ? 'has-pending' : 'is-clear'
+              } ${pendingCountIncreased ? 'is-count-pulse' : ''}`}
+              onClick={handleOpenPendingOrders}
+              data-testid="sidebar-pending-indicator"
+              aria-live="polite"
+              aria-label={`Pedidos pendientes de atención: ${pendingOrders}. Hacer clic para abrir pedidos.`}
             >
-              {label}
-              {key === 'orders' && unreadCloudOrdersCount > 0 && (
-                <span className="admin-tab-unread-badge">+{unreadCloudOrdersCount}</span>
-              )}
+              <div className="admin-pending-float-top">
+                <span className="admin-pending-sync-chip">
+                  <span className={`live-dot ${effectiveSyncStatus}`} aria-hidden="true" />
+                  <span>
+                    {ordersSyncError
+                      ? 'Sync con error'
+                      : cloudSyncActive
+                      ? 'Firestore en vivo'
+                      : 'Modo local'}
+                  </span>
+                </span>
+                <span
+                  className={`admin-pending-count-badge ${
+                    pendingOrders > 0 ? 'has-pending' : 'is-clear'
+                  }`}
+                  data-testid="sidebar-pending-count"
+                >
+                  {pendingOrders}
+                </span>
+              </div>
+
+              <div className="admin-pending-float-body">
+                <div className="admin-pending-float-title">
+                  <Clock size={15} />
+                  <strong>
+                    {pendingOrders === 0
+                      ? 'Sin pedidos pendientes'
+                      : pendingOrders === 1
+                      ? '1 pedido por atender'
+                      : `${pendingOrders} pedidos por atender`}
+                  </strong>
+                </div>
+                <p className="admin-pending-float-sub">
+                  {pendingSummary.latestPendingOrder ? (
+                    <>
+                      Más reciente: <strong>#{pendingSummary.latestPendingOrder.code}</strong> ·{' '}
+                      {pendingSummary.latestPendingOrder.customer}
+                      {pendingSummary.latestPendingOrder.deliveryType === 'mesa' &&
+                      pendingSummary.latestPendingOrder.tableNumber
+                        ? ` · Mesa #${pendingSummary.latestPendingOrder.tableNumber}`
+                        : ''}
+                    </>
+                  ) : pendingSummary.inProgressCount > 0 ? (
+                    `${pendingSummary.inProgressCount} ${
+                      pendingSummary.inProgressCount === 1
+                        ? 'pedido en curso'
+                        : 'pedidos en curso'
+                    }`
+                  ) : (
+                    'Todos los pedidos están atendidos al día'
+                  )}
+                </p>
+              </div>
+
+              <div className="admin-pending-float-cta">
+                <span>{pendingOrders > 0 ? 'Atender pendientes' : 'Ir a pedidos'}</span>
+                <ArrowRight size={14} />
+              </div>
             </button>
-          ))}
-        </div>
+
+            <nav className="admin-tabs admin-sidebar-nav" aria-label="Secciones del panel">
+              {(
+                [
+                  ['dashboard', 'Resumen'],
+                  ['orders', `Pedidos (${orders.length})`],
+                  ['history', `Historial (${historicalOrdersCount})`],
+                  ['tables', `Mesas (${configuredTableCount})`],
+                  ['products', `Carta (${products.length})`],
+                  ['categories', 'Categorías'],
+                  ['daily', 'Menú del día'],
+                  ['schedule', 'Horarios'],
+                  ['settings', 'Configuración'],
+                  ['profile', 'Mi cuenta']
+                ] as [AdminTab, string][]
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`chip ${tab === key ? 'active' : ''}`}
+                  onClick={() => {
+                    setTab(key);
+                    if (key === 'orders') {
+                      setUnreadCloudOrdersCount(0);
+                    }
+                  }}
+                >
+                  <span>{label}</span>
+                  <span className="admin-sidebar-tab-badges">
+                    {key === 'orders' && pendingOrders > 0 && (
+                      <span
+                        className="admin-sidebar-pending-pill"
+                        title={`${pendingOrders} pendientes de atención`}
+                      >
+                        {pendingOrders} pend.
+                      </span>
+                    )}
+                    {key === 'orders' && unreadCloudOrdersCount > 0 && (
+                      <span className="admin-tab-unread-badge">+{unreadCloudOrdersCount}</span>
+                    )}
+                  </span>
+                </button>
+              ))}
+            </nav>
+          </aside>
+
+          <div className="admin-workspace-main">
 
         {tab === 'dashboard' && (
           <div>
@@ -1569,8 +1962,20 @@ export function AdminPanel({
           />
         )}
 
+        {tab === 'history' && (
+          <OrderHistory
+            restaurantId={cleanRestaurantId}
+            restaurantName={managedSummary.name}
+            orders={orders}
+            currency={settings.currency}
+            statusPulsesByOrderId={statusPulsesByOrderId}
+            onInspectOrder={(orderId) => setDetailOrderId(orderId)}
+            onPrintTicket={(orderId) => setTicketOrderId(orderId)}
+          />
+        )}
+
         {tab === 'orders' && (
-          <div style={{ display: 'grid', gap: '12px' }}>
+          <div id="admin-orders-panel" style={{ display: 'grid', gap: '12px' }}>
             <div className="date-filter-card">
               <div className="date-filter-header">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1685,6 +2090,14 @@ export function AdminPanel({
                       )}
                     </select>
                   )}
+                  <button
+                    type="button"
+                    className={`chip ${pendingOnlyFilter ? 'active' : ''}`}
+                    onClick={() => setPendingOnlyFilter((prev) => !prev)}
+                    data-testid="orders-pending-only-chip"
+                  >
+                    Solo pendientes ({pendingOrders})
+                  </button>
                 </div>
               </div>
             </div>
@@ -1747,10 +2160,15 @@ export function AdminPanel({
               filteredOrders.map((order) => {
                 const meta = ORDER_STATUS_META[order.status];
                 const isNewOrder = freshlyArrivedOrderIds.has(order.id);
+                const statusPulseClass = getOrderCardStatusPulseClass(
+                  statusPulsesByOrderId[order.id]
+                );
                 return (
                   <div
                     key={order.id}
-                    className={`order-card ${isNewOrder ? 'is-new-order-fade-in' : ''}`}
+                    className={`order-card ${
+                      isNewOrder ? 'is-new-order-fade-in' : ''
+                    } ${statusPulseClass}`.trim()}
                   >
                     <div
                       style={{
@@ -1824,11 +2242,17 @@ export function AdminPanel({
                         <select
                           value={order.status}
                           onChange={async (e) => {
+                            const nextStatus = e.target.value as OrderStatus;
+                            if (nextStatus === order.status) return;
                             await updateOrderStatus(
                               order.id,
-                              e.target.value as OrderStatus,
+                              nextStatus,
                               order,
                               restaurantId
+                            );
+                            triggerOrderStatusPulse(
+                              [{ id: order.id, status: nextStatus }],
+                              true
                             );
                             await onRefreshOrders?.();
                             onNotify('Estado actualizado');
@@ -2481,11 +2905,17 @@ export function AdminPanel({
             <AdminWebPushSettingsSection
               webPushEnabled={webPushEnabled}
               soundAlertEnabled={soundAlertEnabled}
+              voiceAlertEnabled={voiceAlertEnabled}
+              voiceAlertVolume={voiceVolume}
+              voiceSupported={voiceSupported}
               pushPermission={pushPermission}
               swSnapshot={swSnapshot}
               isBusy={isPushBusy}
               onToggleWebPushEnabled={handleSetWebPushEnabledFromSettings}
               onToggleSoundAlert={handleToggleSoundAlert}
+              onToggleVoiceAlert={handleToggleVoiceAlert}
+              onChangeVoiceAlertVolume={handleChangeVoiceVolume}
+              onTestVoiceAlertVolume={handleTestVoiceVolume}
               onRequestPermission={async () => {
                 await handleToggleWebPush();
                 await syncServiceWorkerSnapshot();
@@ -2715,7 +3145,26 @@ export function AdminPanel({
           </div>
         </div>
         )}
+          </div>
+        </div>
       </div>
+
+      <button
+        type="button"
+        className={`admin-floating-side-pill ${
+          pendingOrders > 0 ? 'has-pending' : 'is-clear'
+        } ${pendingCountIncreased ? 'is-count-pulse' : ''}`}
+        onClick={handleOpenPendingOrders}
+        data-testid="mobile-floating-pending-indicator"
+        aria-live="polite"
+        aria-label={`Pedidos pendientes de atención: ${pendingOrders}. Abrir pedidos.`}
+      >
+        <span className={`live-dot ${effectiveSyncStatus}`} aria-hidden="true" />
+        <Clock size={15} />
+        <span className="admin-floating-side-pill-text">
+          {pendingOrders === 1 ? '1 pendiente' : `${pendingOrders} pendientes`}
+        </span>
+      </button>
 
       <OrderDetailModal
         order={orders.find((o) => o.id === detailOrderId) ?? null}
@@ -2724,6 +3173,9 @@ export function AdminPanel({
         onStatusChange={async (orderId, nextStatus) => {
           const target = orders.find((o) => o.id === orderId);
           await updateOrderStatus(orderId, nextStatus, target, restaurantId);
+          if (target && target.status !== nextStatus) {
+            triggerOrderStatusPulse([{ id: orderId, status: nextStatus }], true);
+          }
           await onRefreshOrders?.();
           onNotify('Estado actualizado');
         }}

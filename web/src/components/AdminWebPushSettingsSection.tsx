@@ -3,11 +3,19 @@ import {
   BellOff,
   BellRing,
   CheckCircle2,
+  Mic,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
-  Volume2
+  Volume1,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
+import type { CSSProperties } from 'react';
+import {
+  formatVoiceVolumePercent,
+  normalizeVoiceVolume
+} from '../utils/voiceAlert';
 import {
   canReceiveBackgroundPush,
   describePushConfigurationSummary,
@@ -19,11 +27,17 @@ import {
 interface AdminWebPushSettingsSectionProps {
   webPushEnabled: boolean;
   soundAlertEnabled: boolean;
+  voiceAlertEnabled?: boolean;
+  voiceAlertVolume?: number;
+  voiceSupported?: boolean;
   pushPermission: WebPushPermissionState;
   swSnapshot: ServiceWorkerStatusSnapshot;
   isBusy?: boolean;
   onToggleWebPushEnabled: (nextEnabled: boolean) => void | Promise<void>;
   onToggleSoundAlert: () => void | Promise<void>;
+  onToggleVoiceAlert?: () => void | Promise<void>;
+  onChangeVoiceAlertVolume?: (nextVolume: number) => void;
+  onTestVoiceAlertVolume?: () => void | Promise<void>;
   onRequestPermission: () => void | Promise<void>;
   onRefreshServiceWorker: () => void | Promise<void>;
   onTestPushNotification: () => void | Promise<void>;
@@ -46,16 +60,25 @@ function getPermissionLabel(permission: WebPushPermissionState): string {
 export function AdminWebPushSettingsSection({
   webPushEnabled,
   soundAlertEnabled,
+  voiceAlertEnabled = false,
+  voiceAlertVolume = 1,
+  voiceSupported = true,
   pushPermission,
   swSnapshot,
   isBusy = false,
   onToggleWebPushEnabled,
   onToggleSoundAlert,
+  onToggleVoiceAlert,
+  onChangeVoiceAlertVolume,
+  onTestVoiceAlertVolume,
   onRequestPermission,
   onRefreshServiceWorker,
   onTestPushNotification,
   onResetPushSubscription
 }: AdminWebPushSettingsSectionProps) {
+  const normalizedVolume = normalizeVoiceVolume(voiceAlertVolume);
+  const volumePercent = formatVoiceVolumePercent(normalizedVolume);
+  const isVoiceMuted = !voiceAlertEnabled || normalizedVolume <= 0;
   const summary = describePushConfigurationSummary(swSnapshot, pushPermission, webPushEnabled);
   const backgroundReady = canReceiveBackgroundPush(
     pushPermission,
@@ -156,6 +179,128 @@ export function AdminWebPushSettingsSection({
             </span>
           </span>
         </label>
+
+        {onToggleVoiceAlert && (
+          <label
+            htmlFor="settings-voice-alert-toggle"
+            className={`push-settings-switch-row ${!voiceSupported ? 'is-disabled' : ''}`}
+          >
+            <div className="push-settings-switch-copy">
+              <strong>
+                <Mic size={15} style={{ verticalAlign: 'text-bottom', marginRight: '6px' }} />
+                Voz que avisa nuevo pedido entrante
+              </strong>
+              <span>
+                {voiceSupported
+                  ? 'Anuncia en voz alta el número de pedido, el cliente y la modalidad cuando llega un pedido nuevo.'
+                  : 'Tu navegador no incluye síntesis de voz (Web Speech API).'}
+              </span>
+            </div>
+
+            <span className="push-toggle-control">
+              <input
+                id="settings-voice-alert-toggle"
+                type="checkbox"
+                checked={voiceSupported ? voiceAlertEnabled : false}
+                disabled={isBusy || !voiceSupported}
+                onChange={() => void onToggleVoiceAlert()}
+              />
+              <span className="push-toggle-track" aria-hidden="true">
+                <span className="push-toggle-thumb" />
+              </span>
+            </span>
+          </label>
+        )}
+
+        {onChangeVoiceAlertVolume && (
+          <div
+            className={`push-voice-volume-row ${!voiceSupported ? 'is-disabled' : ''}`}
+            data-testid="voice-volume-control"
+          >
+            <div className="push-voice-volume-header">
+              <div className="push-settings-switch-copy">
+                <label htmlFor="settings-voice-volume-slider">
+                  <strong>Volumen de la voz de notificación</strong>
+                </label>
+                <span>
+                  Ajusta la intensidad de la voz o llévala a 0% para silenciarla sin modificar el
+                  volumen general del navegador.
+                </span>
+              </div>
+              <span
+                className={`push-voice-volume-badge ${
+                  isVoiceMuted ? 'is-muted' : 'is-audible'
+                }`}
+                data-testid="voice-volume-percent"
+              >
+                {!voiceSupported
+                  ? 'No compatible'
+                  : normalizedVolume <= 0
+                  ? 'Silenciada · 0%'
+                  : !voiceAlertEnabled
+                  ? `Pausada · ${volumePercent}%`
+                  : `${volumePercent}%`}
+              </span>
+            </div>
+
+            <div className="push-voice-volume-controls">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm push-voice-mute-btn"
+                disabled={isBusy || !voiceSupported}
+                onClick={() =>
+                  onChangeVoiceAlertVolume(normalizedVolume > 0 ? 0 : 0.8)
+                }
+                aria-label={
+                  normalizedVolume > 0
+                    ? 'Silenciar voz de notificación'
+                    : 'Restaurar volumen de la voz de notificación'
+                }
+                data-testid="voice-volume-mute-btn"
+              >
+                {normalizedVolume <= 0 ? (
+                  <VolumeX size={15} />
+                ) : normalizedVolume <= 0.55 ? (
+                  <Volume1 size={15} />
+                ) : (
+                  <Volume2 size={15} />
+                )}
+              </button>
+
+              <input
+                id="settings-voice-volume-slider"
+                data-testid="voice-volume-slider"
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={volumePercent}
+                disabled={isBusy || !voiceSupported}
+                aria-label="Volumen de la voz de notificación"
+                aria-valuetext={`${volumePercent}%`}
+                className="push-voice-volume-range"
+                style={{ '--voice-pct': `${volumePercent}%` } as CSSProperties}
+                onChange={(e) => {
+                  const pct = Number(e.target.value);
+                  onChangeVoiceAlertVolume(normalizeVoiceVolume(pct / 100));
+                }}
+              />
+
+              {onTestVoiceAlertVolume && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={isBusy || !voiceSupported || normalizedVolume <= 0}
+                  onClick={() => void onTestVoiceAlertVolume()}
+                  data-testid="voice-volume-test-btn"
+                >
+                  <Mic size={14} />
+                  Probar voz
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       <div
