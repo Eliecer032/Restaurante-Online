@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildOrderNotificationPayload,
+  buildPendingReminderNotificationPayload,
   canReceiveBackgroundPush,
   describePushConfigurationSummary,
   formatAdminTabTitle,
@@ -139,4 +140,20 @@ test('describePushConfigurationSummary summarizes supported, denied, pending, pa
   assert.equal(unsupported.ready, false);
   assert.equal(unsupported.badgeTone, 'unsupported');
 });
+
+test('buildPendingReminderNotificationPayload formats single and multiple unconfirmed orders', () => {
+  const single = buildPendingReminderNotificationPayload([baseOrder], '$');
+  assert.equal(single.title, '¡Falta 1 pedido por confirmar!');
+  assert.match(single.body, /#0101/);
+  assert.match(single.body, /Ana Torres/);
+  assert.equal(single.tag, 'ro-pending-unconfirmed-reminder');
+
+  const multi = buildPendingReminderNotificationPayload(
+    [baseOrder, { ...baseOrder, id: 'ord_102', code: '0102' }],
+    '$'
+  );
+  assert.equal(multi.title, '¡Faltan 2 pedidos por confirmar!');
+  assert.match(multi.body, /Más antiguo: #0101/);
+});
+
 

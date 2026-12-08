@@ -2,7 +2,11 @@ import type { Order } from '../types/models';
 
 const VOICE_ALERT_STORAGE_KEY = 'ro_admin_voice_alert';
 const VOICE_VOLUME_STORAGE_KEY = 'ro_admin_voice_volume';
+const PENDING_REMINDER_ENABLED_KEY = 'ro_admin_pending_reminder';
+const PENDING_REMINDER_INTERVAL_KEY = 'ro_admin_pending_reminder_sec';
 export const DEFAULT_VOICE_VOLUME = 1;
+export const DEFAULT_PENDING_REMINDER_SECONDS = 45;
+export const PENDING_REMINDER_INTERVAL_OPTIONS = [30, 45, 60, 120] as const;
 
 let pendingSpeakTimerId: number | null = null;
 
@@ -65,6 +69,71 @@ export function saveVoiceAlertVolume(volume: number): void {
   } catch {
     // Ignore storage errors in restricted browsing modes
   }
+}
+
+export function normalizePendingReminderSeconds(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_PENDING_REMINDER_SECONDS;
+  const rounded = Math.round(value);
+  return Math.max(15, Math.min(300, rounded));
+}
+
+export function getPendingReminderPreference(): boolean {
+  try {
+    const raw = window.localStorage.getItem(PENDING_REMINDER_ENABLED_KEY);
+    return raw === null ? true : raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
+export function savePendingReminderPreference(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(PENDING_REMINDER_ENABLED_KEY, String(enabled));
+  } catch {
+    // Ignore storage errors in restricted browsing modes
+  }
+}
+
+export function getPendingReminderIntervalSeconds(): number {
+  try {
+    const raw = window.localStorage.getItem(PENDING_REMINDER_INTERVAL_KEY);
+    if (raw === null) return DEFAULT_PENDING_REMINDER_SECONDS;
+    return normalizePendingReminderSeconds(Number(raw));
+  } catch {
+    return DEFAULT_PENDING_REMINDER_SECONDS;
+  }
+}
+
+export function savePendingReminderIntervalSeconds(seconds: number): void {
+  const normalized = normalizePendingReminderSeconds(seconds);
+  try {
+    window.localStorage.setItem(PENDING_REMINDER_INTERVAL_KEY, String(normalized));
+  } catch {
+    // Ignore storage errors in restricted browsing modes
+  }
+}
+
+export function getPendingUnconfirmedOrders(orders: readonly Order[]): Order[] {
+  return orders
+    .filter((order) => order.status === 'PENDIENTE')
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export function shouldTriggerPendingReminder(params: {
+  enabled: boolean;
+  pendingCount: number;
+  nowMs: number;
+  lastReminderAtMs: number;
+  intervalSeconds: number;
+}): boolean {
+  if (!params.enabled || params.pendingCount <= 0) {
+    return false;
+  }
+  if (params.lastReminderAtMs <= 0) {
+    return true;
+  }
+  const intervalMs = normalizePendingReminderSeconds(params.intervalSeconds) * 1000;
+  return params.nowMs - params.lastReminderAtMs >= intervalMs;
 }
 
 function formatDeliveryPhrase(order: Pick<Order, 'deliveryType' | 'tableNumber'>): string {
@@ -230,3 +299,45 @@ export function speakNewOrderVoiceAlert(
   const message = buildNewOrderVoiceMessage(orders, { restaurantName, isTest });
   return speakVoiceMessage(message, { delayMs, volume });
 }
+
+export function buildPendingUnconfirmedVoiceMessage(
+  pendingOrders: readonly Order[],
+  options: Pick<VoiceAlertOptions, 'restaurantName' | 'isTest'> = {}
+): string {
+  const { restaurantName, isTest = false } = options;
+  const cleanRestaurant = restaurantName?.trim();
+  const restaurantPrefix = cleanRestaurant ? ` en ${cleanRestaurant}` : '';
+  const testPrefix = isTest ? 'Prueba de recordatorio. ' : '';
+
+  if (pendingOrders.length === 0) {
+    return isTest
+      ? `${testPrefix}Atención${restaurantPrefix}: faltan pedidos por confirmar.`
+      : `Atención${restaurantPrefix}: faltan pedidos por confirmar.`;
+  }
+
+  const oldest = pendingOrders[0];
+  const code = formatSpokenCode(oldest.code);
+  const customer = oldest.customer.trim();
+  const deliveryPhrase = formatDeliveryPhrase(oldest);
+  const codePart = code ? ` número ${code}` : '';
+  const customerPart = customer ? `, de ${customer}` : '';
+
+  if (pendingOrders.length === 1) {
+    return `${testPrefix}Recordatorio${restaurantPrefix}: falta 1 pedido por confirmar. Pedido${codePart}${customerPart}, ${deliveryPhrase}.`;
+  }
+
+  return `${testPrefix}¡Atención${restaurantPrefix}! Faltan ${pendingOrders.length} pedidos por confirmar. El más antiguo es el pedido${codePart}${customerPart}, ${deliveryPhrase}.`;
+}
+
+export function speakPendingUnconfirmedVoiceAlert(
+  pendingOrders: readonly Order[],
+  options: VoiceAlertOptions = {}
+): Promise<boolean> {
+  const { delayMs = 0, restaurantName, isTest = false, volume } = options;
+  const message = buildPendingUnconfirmedVoiceMessage(pendingOrders, {
+    restaurantName,
+    isTest
+  });
+  return speakVoiceMessage(message, { delayMs, volume });
+}
+

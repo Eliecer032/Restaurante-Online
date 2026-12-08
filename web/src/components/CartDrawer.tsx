@@ -1,4 +1,5 @@
 import { Minus, Plus, ShoppingCart, Trash2, X } from 'lucide-react';
+import { useEffect } from 'react';
 import type { CartItem } from '../types/models';
 import { formatMoney } from '../utils/whatsapp';
 
@@ -23,6 +24,15 @@ export function CartDrawer({
   onRemoveItem,
   onCheckout
 }: CartDrawerProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const subtotal = items.reduce((sum, i) => sum + i.product.price * i.quantity, 0);

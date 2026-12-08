@@ -569,3 +569,129 @@ export async function triggerOrderWebPushNotification(
     return { sent: false, channel: 'blocked' };
   }
 }
+
+export function buildPendingReminderNotificationPayload(
+  pendingOrders: Order[],
+  currency = '$'
+): OrderNotificationPayload {
+  if (pendingOrders.length === 0) {
+    return {
+      title: 'Faltan pedidos por confirmar',
+      body: 'Revisa el panel administrativo para confirmar los pedidos pendientes.',
+      tag: 'ro-pending-unconfirmed-reminder',
+      orderId: '',
+      orderCode: ''
+    };
+  }
+
+  const oldest = pendingOrders[0];
+  const serviceLabel =
+    oldest.deliveryType === 'mesa' && oldest.tableNumber
+      ? `Mesa #${oldest.tableNumber}`
+      : oldest.deliveryType === 'recoger'
+      ? 'Recoger en local'
+      : 'Domicilio';
+  const totalText = oldest.total > 0 ? ` · ${formatSimpleCurrency(oldest.total, currency)}` : '';
+
+  if (pendingOrders.length === 1) {
+    return {
+      title: '¡Falta 1 pedido por confirmar!',
+      body: `Pedido #${oldest.code} · ${oldest.customer} · ${serviceLabel}${totalText}`,
+      tag: 'ro-pending-unconfirmed-reminder',
+      orderId: oldest.id,
+      orderCode: oldest.code
+    };
+  }
+
+  return {
+    title: `¡Faltan ${pendingOrders.length} pedidos por confirmar!`,
+    body: `Más antiguo: #${oldest.code} (${oldest.customer} · ${serviceLabel}${totalText}).`,
+    tag: 'ro-pending-unconfirmed-reminder',
+    orderId: oldest.id,
+    orderCode: oldest.code
+  };
+}
+
+export async function triggerPendingReminderWebPushNotification(
+  pendingOrders: Order[],
+  currency = '$',
+  options: {
+    force?: boolean;
+    registration?: ServiceWorkerRegistration | null;
+    isTest?: boolean;
+  } = {}
+): Promise<TriggerWebPushResult> {
+  const permission = getNotificationPermission();
+  if (permission === 'unsupported') {
+    return { sent: false, channel: 'unsupported' };
+  }
+  if (permission !== 'granted') {
+    return { sent: false, channel: 'blocked' };
+  }
+  if (!options.force && !getWebPushPreference()) {
+    return { sent: false, channel: 'disabled' };
+  }
+
+  const basePayload = buildPendingReminderNotificationPayload(pendingOrders, currency);
+  const payload: OrderNotificationPayload = options.isTest
+    ? {
+        ...basePayload,
+        title: `Prueba · ${basePayload.title}`,
+        tag: `ro-pending-reminder-test-${Date.now()}`
+      }
+    : basePayload;
+
+  if (isServiceWorkerSupported()) {
+    try {
+      const registration =
+        options.registration ||
+        (await navigator.serviceWorker.getRegistration('./')) ||
+        (await navigator.serviceWorker.ready.catch(() => undefined));
+
+      if (registration && typeof registration.showNotification === 'function') {
+        await registration.showNotification(payload.title, {
+          body: payload.body,
+          icon: './push-icon.svg',
+          badge: './push-icon.svg',
+          tag: payload.tag,
+          requireInteraction: true,
+          silent: false,
+          data: {
+            orderId: payload.orderId,
+            orderCode: payload.orderCode,
+            url: './'
+          }
+        });
+        return { sent: true, channel: 'service-worker' };
+      }
+
+      if (navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({
+          type: 'RO_SHOW_ORDER_NOTIFICATION',
+          payload
+        });
+        return { sent: true, channel: 'service-worker' };
+      }
+    } catch {
+      // Fallback to Notification constructor below
+    }
+  }
+
+  try {
+    const notification = new Notification(payload.title, {
+      body: payload.body,
+      icon: './push-icon.svg',
+      tag: payload.tag,
+      requireInteraction: true,
+      silent: false
+    });
+    notification.onclick = () => {
+      window.focus();
+      notification.close();
+    };
+    return { sent: true, channel: 'notification-api' };
+  } catch {
+    return { sent: false, channel: 'blocked' };
+  }
+}
+

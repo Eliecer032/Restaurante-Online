@@ -1,5 +1,5 @@
 import { Store, Truck, Utensils, X } from 'lucide-react';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { CartItem, Order, RestaurantSettings } from '../types/models';
 import { formatMoney } from '../utils/whatsapp';
 
@@ -57,6 +57,15 @@ export function CheckoutModal({
     }
     return map;
   }, [orders]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 

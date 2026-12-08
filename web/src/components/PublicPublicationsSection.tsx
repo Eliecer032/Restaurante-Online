@@ -100,7 +100,10 @@ export function PublicPublicationsSection({
                   className={`publications-rest-card ${isCurrent ? 'is-current' : ''}`}
                 >
                   <div className="publications-rest-card-top">
-                    <span className="restaurant-strip-avatar" aria-hidden="true">
+                    <span
+                      className={`restaurant-strip-avatar ${rest.logo ? 'has-logo' : ''}`}
+                      aria-hidden="true"
+                    >
                       {rest.logo ? (
                         <img src={rest.logo} alt="" />
                       ) : (
@@ -314,7 +317,12 @@ export function PublicPublicationsSection({
                       }
                       title={`Ir al espacio independiente de ${entry.restaurant.name}`}
                     >
-                      <span className="publication-rest-avatar" aria-hidden="true">
+                      <span
+                        className={`publication-rest-avatar ${
+                          entry.restaurant.logo ? 'has-logo' : ''
+                        }`}
+                        aria-hidden="true"
+                      >
                         {entry.restaurant.logo ? (
                           <img src={entry.restaurant.logo} alt="" />
                         ) : (

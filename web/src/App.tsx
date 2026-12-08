@@ -17,6 +17,7 @@ import {
   RestaurantSwitcherStrip
 } from './components/RestaurantDirectoryModal';
 import { RestaurantGallerySection } from './components/RestaurantGallerySection';
+import { StorefrontFooter } from './components/StorefrontFooter';
 import { SuperAdminPanel } from './components/SuperAdminPanel';
 import { TopNavbar } from './components/TopNavbar';
 import { useCart } from './hooks/useCart';
@@ -417,6 +418,23 @@ export function App() {
     }
   }, [settings.name, adminSession, superAdminSurface]);
 
+  // Sync dynamic browser favicon with active restaurant logo
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const initial = (settings.name.trim().slice(0, 1).toUpperCase() || 'R').replace(/[<>&'"]/g, '');
+    const defaultSvg = `data:image/svg+xml,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#ea580c"/><text x="32" y="42" text-anchor="middle" font-family="Georgia,serif" font-size="32" font-weight="700" fill="#ffffff">${initial}</text></svg>`
+    )}`;
+    const iconHref = settings.logo?.trim() || defaultSvg;
+    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.href = iconHref;
+  }, [settings.logo, settings.name]);
+
   // Keep the directory profile synced with live settings changes
   const displayRestaurants = useMemo(() => {
     return restaurants.map((profile) =>
@@ -667,6 +685,16 @@ export function App() {
               }}
             />
             <AboutSection key={`about_${activeRestaurantId}`} settings={settings} />
+            <StorefrontFooter
+              settings={settings}
+              restaurantCount={activeRestaurantsCount}
+              onOpenDirectory={() => setDirectoryOpen(true)}
+              onOpenAdmin={() => {
+                setSuperAdminSurface('admin_panel');
+                setPinModalMode('restaurant');
+                setPinModalOpen(true);
+              }}
+            />
           </>
         )}
       </main>

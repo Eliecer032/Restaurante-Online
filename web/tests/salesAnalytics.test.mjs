@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  aggregateDailySalesInRange,
   aggregateDailySalesLastMonth,
+  aggregateDailySalesLastWeek,
+  aggregatePopularProductsInRange,
   aggregatePopularProductsLastMonth,
-  summarizeLastMonth
+  buildSalesCsvContent,
+  buildSalesCsvFilename,
+  resolveAnalyticsDateRange,
+  summarizeAnalyticsInRange,
+  summarizeLastMonth,
+  summarizeLastWeek
 } from '../src/utils/salesAnalytics.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -119,3 +127,130 @@ test('summarizeLastMonth calculates KPIs for valid orders in the last 30 days', 
   assert.equal(summary.bestDay?.total, 102000);
   assert.equal(summary.topProduct?.name, 'Limonada de hierbabuena');
 });
+
+test('aggregateDailySalesLastWeek generates 7 continuous days with weekday labels and excludes cancelled or older orders', () => {
+  const extendedOrders = [
+    ...sampleOrders,
+    {
+      ...sampleOrders[0],
+      id: 'o5_prev_week',
+      code: '0005',
+      total: 90500,
+      status: 'ENTREGADO',
+      createdAt: REF_NOW - 8 * DAY_MS
+    }
+  ];
+
+  const series = aggregateDailySalesLastWeek(extendedOrders, REF_NOW);
+  assert.equal(series.length, 7);
+  assert.match(series[6].label, /^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+ 28$/);
+  assert.equal(series[5].total, 102000);
+  assert.equal(series[5].orderCount, 1);
+  assert.equal(series[6].total, 79000);
+  assert.equal(series[6].orderCount, 1);
+  const sum = series.reduce((acc, point) => acc + point.total, 0);
+  assert.equal(sum, 181000);
+});
+
+test('summarizeLastWeek computes 7-day totals, daily average, best day, and week-over-week change', () => {
+  const extendedOrders = [
+    ...sampleOrders,
+    {
+      ...sampleOrders[0],
+      id: 'o5_prev_week',
+      code: '0005',
+      total: 90500,
+      status: 'ENTREGADO',
+      createdAt: REF_NOW - 9 * DAY_MS
+    }
+  ];
+
+  const summary = summarizeLastWeek(extendedOrders, REF_NOW);
+  assert.equal(summary.totalRevenue, 181000);
+  assert.equal(summary.previousWeekRevenue, 90500);
+  assert.equal(summary.changePct, 100);
+  assert.equal(summary.totalOrders, 2);
+  assert.equal(summary.activeDays, 2);
+  assert.equal(Math.round(summary.averageDailyRevenue), Math.round(181000 / 7));
+  assert.equal(summary.bestDay?.total, 102000);
+});
+
+test('resolveAnalyticsDateRange handles custom start/end dates and swaps inverted bounds cleanly', () => {
+  const normal = resolveAnalyticsDateRange(sampleOrders, '2026-11-26', '2026-11-28', 30, REF_NOW);
+  assert.equal(normal.isCustomRange, true);
+  assert.equal(normal.dayCount, 3);
+  assert.equal(normal.startDateStr, '2026-11-26');
+  assert.equal(normal.endDateStr, '2026-11-28');
+
+  const inverted = resolveAnalyticsDateRange(sampleOrders, '2026-11-28', '2026-11-26', 30, REF_NOW);
+  assert.equal(inverted.startDateStr, '2026-11-26');
+  assert.equal(inverted.endDateStr, '2026-11-28');
+  assert.equal(inverted.dayCount, 3);
+});
+
+test('aggregateDailySalesInRange, aggregatePopularProductsInRange, and summarizeAnalyticsInRange scope metrics to custom dates', () => {
+  // Include o4_old (~Oct 14, 2026) and exclude November orders by scoping to October
+  const octSeries = aggregateDailySalesInRange(
+    sampleOrders,
+    '2026-10-01',
+    '2026-10-31',
+    30,
+    REF_NOW
+  );
+  assert.equal(octSeries.length, 31);
+  assert.equal(
+    octSeries.reduce((acc, day) => acc + day.total, 0),
+    374000
+  );
+
+  const octSummary = summarizeAnalyticsInRange(
+    sampleOrders,
+    '2026-10-01',
+    '2026-10-31',
+    30,
+    REF_NOW
+  );
+  assert.equal(octSummary.isCustomRange, true);
+  assert.equal(octSummary.totalRevenue, 374000);
+  assert.equal(octSummary.totalOrders, 1);
+  assert.equal(octSummary.dayCount, 31);
+  assert.equal(octSummary.topProduct?.name, 'Salmón a las finas hierbas');
+
+  const octProducts = aggregatePopularProductsInRange(
+    sampleOrders,
+    '2026-10-01',
+    '2026-10-31',
+    7,
+    30,
+    REF_NOW,
+    'quantity'
+  );
+  assert.equal(octProducts.length, 1);
+  assert.equal(octProducts[0].quantity, 8);
+});
+
+test('buildSalesCsvContent generates UTF-8 BOM Excel/Sheets-compatible CSV excluding cancelled orders and escaping formulas', () => {
+  const customOrders = [
+    {
+      ...sampleOrders[0],
+      notes: '=SUM(A1:A2), sin cebolla "extra"'
+    },
+    sampleOrders[1],
+    sampleOrders[2] // CANCELADO -> excluded
+  ];
+
+  const csv = buildSalesCsvContent(customOrders, '$');
+  assert.equal(csv.startsWith('\uFEFFFecha,Hora,Codigo,Estado,Servicio,'), true);
+  const lines = csv.slice(1).split('\r\n');
+  assert.equal(lines.length, 3); // header + 2 valid orders
+  assert.match(lines[1], /#0001/);
+  assert.match(lines[1], /'=SUM\(A1:A2\)/);
+  assert.match(lines[1], /""extra""/);
+  assert.match(lines[2], /#0002/);
+  assert.equal(lines.some((line) => line.includes('#0003')), false);
+
+  const filename = buildSalesCsvFilename('Cocina & Sazón', '2026-11-01', '2026-11-28');
+  assert.equal(filename, 'ventas-cocina-sazon-2026-11-01_a_2026-11-28.csv');
+});
+
+

@@ -75,13 +75,21 @@ import {
 } from '../utils/soundAlert';
 import {
   formatVoiceVolumePercent,
+  getPendingReminderIntervalSeconds,
+  getPendingReminderPreference,
+  getPendingUnconfirmedOrders,
   getVoiceAlertPreference,
   getVoiceAlertVolume,
   isVoiceAlertSupported,
+  normalizePendingReminderSeconds,
   normalizeVoiceVolume,
+  savePendingReminderIntervalSeconds,
+  savePendingReminderPreference,
   saveVoiceAlertPreference,
   saveVoiceAlertVolume,
+  shouldTriggerPendingReminder,
   speakNewOrderVoiceAlert,
+  speakPendingUnconfirmedVoiceAlert,
   speakVoiceMessage,
   stopVoiceAlert,
   unlockVoiceAlert
@@ -98,6 +106,7 @@ import {
   requestWebPushPermission,
   saveWebPushPreference,
   triggerOrderWebPushNotification,
+  triggerPendingReminderWebPushNotification,
   updateAndRefreshServiceWorker,
   type ServiceWorkerStatusSnapshot,
   type WebPushPermissionState
@@ -162,6 +171,15 @@ export function AdminPinModal({
     setError(null);
     setVerifying(false);
   }, [open, initialMode, defaultRestaurantId, restaurants]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   const selectedRestaurant = useMemo(
     () =>
@@ -455,6 +473,13 @@ export function AdminPanel({
     getVoiceAlertPreference()
   );
   const [voiceVolume, setVoiceVolume] = useState<number>(() => getVoiceAlertVolume());
+  const [pendingReminderEnabled, setPendingReminderEnabled] = useState<boolean>(() =>
+    getPendingReminderPreference()
+  );
+  const [pendingReminderSeconds, setPendingReminderSeconds] = useState<number>(() =>
+    getPendingReminderIntervalSeconds()
+  );
+  const [pendingReminderPulseSeq, setPendingReminderPulseSeq] = useState<number>(0);
   const voiceSupported = isVoiceAlertSupported();
   const [webPushEnabled, setWebPushEnabled] = useState<boolean>(() => getWebPushPreference());
   const [pushPermission, setPushPermission] = useState<WebPushPermissionState>(() =>
@@ -506,6 +531,11 @@ export function AdminPanel({
   voiceAlertEnabledRef.current = voiceAlertEnabled;
   const voiceVolumeRef = useRef<number>(voiceVolume);
   voiceVolumeRef.current = voiceVolume;
+  const pendingReminderEnabledRef = useRef<boolean>(pendingReminderEnabled);
+  pendingReminderEnabledRef.current = pendingReminderEnabled;
+  const pendingReminderSecondsRef = useRef<number>(pendingReminderSeconds);
+  pendingReminderSecondsRef.current = pendingReminderSeconds;
+  const lastPendingReminderAtRef = useRef<number>(0);
   const webPushEnabledRef = useRef<boolean>(webPushEnabled);
   webPushEnabledRef.current = webPushEnabled;
   const pushPermissionRef = useRef<WebPushPermissionState>(pushPermission);
@@ -540,6 +570,7 @@ export function AdminPanel({
     alertedPendingOrderIdsRef.current = null;
     previousOrderStatusesRef.current = null;
     lastHandledArrivalSeqRef.current = 0;
+    lastPendingReminderAtRef.current = 0;
     for (const timerId of statusPulseTimersRef.current.values()) {
       window.clearTimeout(timerId);
     }
@@ -726,6 +757,7 @@ export function AdminPanel({
       }
 
       const now = Date.now();
+      lastPendingReminderAtRef.current = now;
       setVisualOrderAlert({
         orders: alertBatch,
         receivedAt: now,
@@ -918,6 +950,158 @@ export function AdminPanel({
         ? `Probando voz al ${pct}%`
         : 'No se pudo reproducir la voz de prueba en este navegador'
     );
+  };
+
+  const pendingUnconfirmedOrders = useMemo(
+    () => getPendingUnconfirmedOrders(orders),
+    [orders]
+  );
+  const pendingUnconfirmedOrdersRef = useRef<Order[]>(pendingUnconfirmedOrders);
+  pendingUnconfirmedOrdersRef.current = pendingUnconfirmedOrders;
+
+  const dispatchPendingUnconfirmedAlert = useCallback(
+    (batch: Order[], options: { isTest?: boolean } = {}) => {
+      const { isTest = false } = options;
+      if (!isTest && batch.length === 0) return;
+
+      setPendingReminderPulseSeq((prev) => prev + 1);
+
+      if (soundAlertEnabledRef.current) {
+        void playNewOrderAlert();
+      }
+
+      if (voiceAlertEnabledRef.current && voiceVolumeRef.current > 0) {
+        void speakPendingUnconfirmedVoiceAlert(batch, {
+          restaurantName: managedSummary.name,
+          isTest,
+          delayMs: soundAlertEnabledRef.current ? 320 : 0,
+          volume: voiceVolumeRef.current
+        });
+      }
+
+      const isBackgrounded =
+        typeof document !== 'undefined' && (document.hidden || !document.hasFocus());
+      if (
+        webPushEnabledRef.current &&
+        pushPermissionRef.current === 'granted' &&
+        (isTest || isBackgrounded)
+      ) {
+        void triggerPendingReminderWebPushNotification(batch, settings.currency, {
+          registration: swRegistrationRef.current,
+          isTest,
+          force: isTest
+        });
+      }
+
+      if (isTest) {
+        onNotify(
+          batch.length > 0
+            ? `Recordatorio enviado: faltan ${batch.length} pedido(s) por confirmar`
+            : 'Prueba de recordatorio de pedidos sin confirmar enviada'
+        );
+      } else {
+        onNotify(
+          batch.length === 1
+            ? `Falta 1 pedido por confirmar (#${batch[0].code})`
+            : `Faltan ${batch.length} pedidos por confirmar`
+        );
+      }
+    },
+    [managedSummary.name, onNotify, settings.currency]
+  );
+
+  useEffect(() => {
+    if (pendingUnconfirmedOrders.length === 0) {
+      lastPendingReminderAtRef.current = 0;
+      return;
+    }
+    if (!pendingReminderEnabled) {
+      return;
+    }
+
+    const checkAndRemind = () => {
+      const currentPending = pendingUnconfirmedOrdersRef.current;
+      const nowMs = Date.now();
+      if (
+        shouldTriggerPendingReminder({
+          enabled: pendingReminderEnabledRef.current,
+          pendingCount: currentPending.length,
+          nowMs,
+          lastReminderAtMs: lastPendingReminderAtRef.current,
+          intervalSeconds: pendingReminderSecondsRef.current
+        })
+      ) {
+        lastPendingReminderAtRef.current = nowMs;
+        dispatchPendingUnconfirmedAlert(currentPending);
+      }
+    };
+
+    const initialTimer =
+      lastPendingReminderAtRef.current === 0
+        ? window.setTimeout(checkAndRemind, 2500)
+        : null;
+    const intervalId = window.setInterval(checkAndRemind, 5000);
+
+    return () => {
+      if (initialTimer !== null) {
+        window.clearTimeout(initialTimer);
+      }
+      window.clearInterval(intervalId);
+    };
+  }, [
+    cleanRestaurantId,
+    dispatchPendingUnconfirmedAlert,
+    pendingReminderEnabled,
+    pendingReminderSeconds,
+    pendingUnconfirmedOrders.length
+  ]);
+
+  const handleTogglePendingReminder = async () => {
+    const next = !pendingReminderEnabled;
+    setPendingReminderEnabled(next);
+    pendingReminderEnabledRef.current = next;
+    savePendingReminderPreference(next);
+
+    if (next) {
+      if (soundAlertEnabledRef.current) {
+        await unlockAudioAlert();
+      }
+      if (voiceAlertEnabledRef.current) {
+        unlockVoiceAlert();
+      }
+      if (pendingUnconfirmedOrdersRef.current.length > 0) {
+        lastPendingReminderAtRef.current = Date.now();
+        dispatchPendingUnconfirmedAlert(pendingUnconfirmedOrdersRef.current);
+      } else {
+        onNotify(
+          `Recordatorio activo cada ${pendingReminderSecondsRef.current}s cuando falten pedidos por confirmar`
+        );
+      }
+    } else {
+      onNotify('Recordatorio periódico de pedidos sin confirmar desactivado');
+    }
+  };
+
+  const handleChangePendingReminderSeconds = (nextSeconds: number) => {
+    const normalized = normalizePendingReminderSeconds(nextSeconds);
+    setPendingReminderSeconds(normalized);
+    pendingReminderSecondsRef.current = normalized;
+    savePendingReminderIntervalSeconds(normalized);
+    onNotify(
+      `Frecuencia de recordatorio ajustada a cada ${
+        normalized >= 60 ? `${Math.round(normalized / 60)} min` : `${normalized}s`
+      }`
+    );
+  };
+
+  const handleTestPendingReminder = async () => {
+    if (soundAlertEnabledRef.current) {
+      await unlockAudioAlert();
+    }
+    if (voiceAlertEnabledRef.current) {
+      unlockVoiceAlert();
+    }
+    dispatchPendingUnconfirmedAlert(pendingUnconfirmedOrdersRef.current, { isTest: true });
   };
 
   const handleToggleWebPush = async () => {
@@ -1415,7 +1599,10 @@ export function AdminPanel({
           data-testid="admin-panel-header"
         >
           <div className="admin-managed-brand">
-            <div className="admin-managed-avatar" aria-hidden="true">
+            <div
+              className={`admin-managed-avatar ${managedSummary.logo ? 'has-logo' : ''}`}
+              aria-hidden="true"
+            >
               {managedSummary.logo ? (
                 <img src={managedSummary.logo} alt="" />
               ) : (
@@ -1612,6 +1799,23 @@ export function AdminPanel({
                 ? 'Voz: 0%'
                 : `Voz: ${formatVoiceVolumePercent(voiceVolume)}%`}
             </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${pendingReminderEnabled ? 'btn-gold' : 'btn-ghost'}`}
+              aria-pressed={pendingReminderEnabled}
+              onClick={() => void handleTogglePendingReminder()}
+              data-testid="toggle-pending-reminder-btn"
+              title={
+                pendingReminderEnabled
+                  ? `Recordatorio activo cada ${pendingReminderSeconds}s si faltan pedidos por confirmar`
+                  : 'Activar aviso periódico cuando falten pedidos por confirmar'
+              }
+            >
+              <Clock size={14} />
+              {pendingReminderEnabled
+                ? `Sin confirmar: ${pendingReminderSeconds}s`
+                : 'Sin confirmar: OFF'}
+            </button>
             {(soundAlertEnabled ||
               (voiceSupported && voiceAlertEnabled) ||
               (pushPermission === 'granted' && webPushEnabled)) && (
@@ -1691,6 +1895,107 @@ export function AdminPanel({
             </div>
           </div>
         )}
+
+        {pendingUnconfirmedOrders.length > 0 && (() => {
+          const oldestPending = pendingUnconfirmedOrders[0];
+          const waitingMinutes = Math.max(
+            0,
+            Math.floor((Date.now() - oldestPending.createdAt) / 60000)
+          );
+          const waitingLabel =
+            waitingMinutes < 1
+              ? 'Recién recibido'
+              : waitingMinutes === 1
+              ? 'Esperando hace 1 min'
+              : `Esperando hace ${waitingMinutes} min`;
+
+          return (
+            <div
+              key={`pending-reminder-${pendingReminderPulseSeq}`}
+              className={`admin-pending-reminder-banner ${
+                pendingReminderPulseSeq > 0 ? 'is-pulsing' : ''
+              }`}
+              data-testid="pending-unconfirmed-reminder-banner"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="admin-firestore-alert-main">
+                <span className="admin-pending-reminder-icon" aria-hidden="true">
+                  <AlertTriangle size={20} />
+                </span>
+                <div className="admin-firestore-alert-copy">
+                  <div className="admin-firestore-alert-title-row">
+                    <strong className="admin-pending-reminder-title">
+                      {pendingUnconfirmedOrders.length === 1
+                        ? '¡Falta 1 pedido por confirmar!'
+                        : `¡Faltan ${pendingUnconfirmedOrders.length} pedidos por confirmar!`}
+                    </strong>
+                    <span className="admin-pending-reminder-badge">
+                      <Clock size={12} />
+                      {waitingLabel}
+                    </span>
+                  </div>
+                  <p className="admin-pending-reminder-copy">
+                    Más antiguo: Pedido #{oldestPending.code} · {oldestPending.customer} ·{' '}
+                    {formatMoney(oldestPending.total, settings.currency)}
+                    {pendingReminderEnabled
+                      ? ` · Aviso automático cada ${
+                          pendingReminderSeconds >= 60
+                            ? `${Math.round(pendingReminderSeconds / 60)} min`
+                            : `${pendingReminderSeconds}s`
+                        }`
+                      : ' · Recordatorio automático pausado'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="admin-firestore-alert-actions">
+                <button
+                  type="button"
+                  className="btn btn-emerald btn-sm"
+                  onClick={handleOpenPendingOrders}
+                  data-testid="reminder-view-pending-btn"
+                >
+                  Ver pendientes ({pendingUnconfirmedOrders.length})
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-gold btn-sm"
+                  onClick={async () => {
+                    await updateOrderStatus(
+                      oldestPending.id,
+                      'CONFIRMADO',
+                      oldestPending,
+                      restaurantId
+                    );
+                    triggerOrderStatusPulse(
+                      [{ id: oldestPending.id, status: 'CONFIRMADO' }],
+                      true
+                    );
+                    await onRefreshOrders?.();
+                    onNotify(`Pedido #${oldestPending.code} confirmado`);
+                  }}
+                  data-testid="reminder-confirm-oldest-btn"
+                >
+                  <Check size={14} />
+                  Confirmar #{oldestPending.code}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    lastPendingReminderAtRef.current = Date.now();
+                    dispatchPendingUnconfirmedAlert(pendingUnconfirmedOrders);
+                  }}
+                  title="Reproducir aviso ahora"
+                >
+                  <BellRing size={14} />
+                  Avisar ahora
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {visualOrderAlert && visualOrderAlert.orders.length > 0 && (() => {
           const primaryAlertOrder = visualOrderAlert.orders[0];
@@ -1943,7 +2248,11 @@ export function AdminPanel({
               </div>
             </div>
 
-            <SalesAnalyticsPanel orders={orders} currency={settings.currency} />
+            <SalesAnalyticsPanel
+              orders={orders}
+              currency={settings.currency}
+              restaurantName={managedSummary.name}
+            />
           </div>
         )}
 
@@ -2908,6 +3217,8 @@ export function AdminPanel({
               voiceAlertEnabled={voiceAlertEnabled}
               voiceAlertVolume={voiceVolume}
               voiceSupported={voiceSupported}
+              pendingReminderEnabled={pendingReminderEnabled}
+              pendingReminderSeconds={pendingReminderSeconds}
               pushPermission={pushPermission}
               swSnapshot={swSnapshot}
               isBusy={isPushBusy}
@@ -2916,6 +3227,9 @@ export function AdminPanel({
               onToggleVoiceAlert={handleToggleVoiceAlert}
               onChangeVoiceAlertVolume={handleChangeVoiceVolume}
               onTestVoiceAlertVolume={handleTestVoiceVolume}
+              onTogglePendingReminder={handleTogglePendingReminder}
+              onChangePendingReminderSeconds={handleChangePendingReminderSeconds}
+              onTestPendingReminder={handleTestPendingReminder}
               onRequestPermission={async () => {
                 await handleToggleWebPush();
                 await syncServiceWorkerSnapshot();
@@ -2968,11 +3282,41 @@ export function AdminPanel({
                 }
                 previewShape="circle"
                 preserveTransparency
+                isLogo
                 maxDimension={512}
                 fallbackText={settingsForm.name.slice(0, 1).toUpperCase() || 'R'}
-                hintText="Selecciona una foto de la galería para reemplazar el badge circular con inicial."
-                placeholder="https://... (o sube tu logo desde la galería)"
+                uploadLabel={
+                  settingsForm.logo.trim()
+                    ? 'Cambiar logotipo'
+                    : 'Subir logotipo desde dispositivo'
+                }
+                hintText="Sube el logotipo desde tu dispositivo (PNG transparente, JPG, WebP o SVG) para mostrarlo en la barra, portada, directorio y tickets."
+                placeholder="https://... (o sube tu logo desde tu dispositivo)"
               />
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
+                <ImageUploadField
+                  label="Imagen de portada (Hero)"
+                  inputId="settings-hero-image-url"
+                  value={settingsForm.heroImage}
+                  onChange={(nextHero) =>
+                    setSettingsForm({ ...settingsForm, heroImage: nextHero })
+                  }
+                  maxDimension={1200}
+                  hintText="Foto principal de fondo en la parte superior de tu página."
+                  placeholder="https://... (o sube una foto desde tu dispositivo)"
+                />
+                <ImageUploadField
+                  label="Foto de ambiente / Nosotros"
+                  inputId="settings-about-image-url"
+                  value={settingsForm.aboutImage}
+                  onChange={(nextAbout) =>
+                    setSettingsForm({ ...settingsForm, aboutImage: nextAbout })
+                  }
+                  maxDimension={1000}
+                  hintText="Fotografía del local visible en la galería de ambiente."
+                  placeholder="https://... (o sube una foto desde tu dispositivo)"
+                />
+              </div>
               <div className="field">
                 <label>Descripción</label>
                 <textarea
@@ -2981,6 +3325,17 @@ export function AdminPanel({
                   onChange={(e) =>
                     setSettingsForm({ ...settingsForm, description: e.target.value })
                   }
+                />
+              </div>
+              <div className="field">
+                <label>Correo electrónico</label>
+                <input
+                  type="email"
+                  value={settingsForm.email}
+                  onChange={(e) =>
+                    setSettingsForm({ ...settingsForm, email: e.target.value })
+                  }
+                  placeholder="contacto@turestaurante.com"
                 />
               </div>
               <div className="field">
@@ -3125,6 +3480,32 @@ export function AdminPanel({
                   value={paymentsText}
                   onChange={(e) => setPaymentsText(e.target.value)}
                 />
+              </div>
+              <div className="field">
+                <label>Redes sociales (opcional)</label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px' }}>
+                  <input
+                    value={settingsForm.instagram}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, instagram: e.target.value })
+                    }
+                    placeholder="Instagram URL"
+                  />
+                  <input
+                    value={settingsForm.facebook}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, facebook: e.target.value })
+                    }
+                    placeholder="Facebook URL"
+                  />
+                  <input
+                    value={settingsForm.tiktok}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, tiktok: e.target.value })
+                    }
+                    placeholder="TikTok URL"
+                  />
+                </div>
               </div>
               <div className="field">
                 <label>Contraseña / PIN de acceso de este restaurante</label>

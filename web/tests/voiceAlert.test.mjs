@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  DEFAULT_PENDING_REMINDER_SECONDS,
   DEFAULT_VOICE_VOLUME,
   buildNewOrderVoiceMessage,
+  buildPendingUnconfirmedVoiceMessage,
   formatVoiceVolumePercent,
+  getPendingUnconfirmedOrders,
   isVoiceAlertSupported,
+  normalizePendingReminderSeconds,
   normalizeVoiceVolume,
   selectSpanishVoice,
+  shouldTriggerPendingReminder,
   speakNewOrderVoiceAlert,
   speakVoiceMessage
 } from '../src/utils/voiceAlert.ts';
@@ -170,3 +175,96 @@ test('speakVoiceMessage respects volume=0 mute and passes independent utterance 
     }
   }
 });
+
+test('getPendingUnconfirmedOrders filters PENDIENTE orders sorted oldest first', () => {
+  const mixed = [
+    { ...baseOrder, id: 'o_new', code: '0045', status: 'PENDIENTE', createdAt: 3000 },
+    { ...baseOrder, id: 'o_conf', code: '0044', status: 'CONFIRMADO', createdAt: 1500 },
+    { ...baseOrder, id: 'o_old', code: '0042', status: 'PENDIENTE', createdAt: 1000 },
+    { ...baseOrder, id: 'o_canc', code: '0041', status: 'CANCELADO', createdAt: 500 }
+  ];
+
+  const pending = getPendingUnconfirmedOrders(mixed);
+  assert.equal(pending.length, 2);
+  assert.equal(pending[0].id, 'o_old');
+  assert.equal(pending[1].id, 'o_new');
+});
+
+test('normalizePendingReminderSeconds and shouldTriggerPendingReminder enforce cadence rules', () => {
+  assert.equal(normalizePendingReminderSeconds(5), 15);
+  assert.equal(normalizePendingReminderSeconds(999), 300);
+  assert.equal(normalizePendingReminderSeconds(Number.NaN), DEFAULT_PENDING_REMINDER_SECONDS);
+  assert.equal(normalizePendingReminderSeconds(60), 60);
+
+  assert.equal(
+    shouldTriggerPendingReminder({
+      enabled: false,
+      pendingCount: 2,
+      nowMs: 100_000,
+      lastReminderAtMs: 0,
+      intervalSeconds: 45
+    }),
+    false
+  );
+  assert.equal(
+    shouldTriggerPendingReminder({
+      enabled: true,
+      pendingCount: 0,
+      nowMs: 100_000,
+      lastReminderAtMs: 0,
+      intervalSeconds: 45
+    }),
+    false
+  );
+  assert.equal(
+    shouldTriggerPendingReminder({
+      enabled: true,
+      pendingCount: 1,
+      nowMs: 100_000,
+      lastReminderAtMs: 0,
+      intervalSeconds: 45
+    }),
+    true
+  );
+  assert.equal(
+    shouldTriggerPendingReminder({
+      enabled: true,
+      pendingCount: 2,
+      nowMs: 120_000,
+      lastReminderAtMs: 100_000,
+      intervalSeconds: 45
+    }),
+    false
+  );
+  assert.equal(
+    shouldTriggerPendingReminder({
+      enabled: true,
+      pendingCount: 2,
+      nowMs: 145_000,
+      lastReminderAtMs: 100_000,
+      intervalSeconds: 45
+    }),
+    true
+  );
+});
+
+test('buildPendingUnconfirmedVoiceMessage announces single and multiple unconfirmed orders clearly', () => {
+  const single = buildPendingUnconfirmedVoiceMessage([baseOrder], {
+    restaurantName: 'Casa Sabores'
+  });
+  assert.match(single, /falta 1 pedido por confirmar/i);
+  assert.match(single, /0042/);
+  assert.match(single, /Camila Torres/);
+
+  const multi = buildPendingUnconfirmedVoiceMessage(
+    [
+      baseOrder,
+      { ...baseOrder, id: 'ord_v2', code: '0043', customer: 'Luis Mora', createdAt: 2000 }
+    ],
+    { isTest: true }
+  );
+  assert.match(multi, /^Prueba de recordatorio/i);
+  assert.match(multi, /Faltan 2 pedidos por confirmar/i);
+  assert.match(multi, /más antiguo/i);
+});
+

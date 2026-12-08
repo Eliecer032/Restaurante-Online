@@ -8,7 +8,7 @@ import {
   Truck,
   X
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { RestaurantProfile } from '../types/models';
 import { filterRestaurants } from '../utils/multiRestaurant';
 import { getRestaurantOpenStatus } from '../utils/restaurantSchedule';
@@ -64,7 +64,10 @@ export function RestaurantSwitcherStrip({
                 className={`restaurant-strip-pill ${isSelected ? 'is-active' : ''}`}
                 onClick={() => onSelectRestaurant(rest.id)}
               >
-                <span className="restaurant-strip-avatar" aria-hidden="true">
+                <span
+                  className={`restaurant-strip-avatar ${rest.logo ? 'has-logo' : ''}`}
+                  aria-hidden="true"
+                >
                   {rest.logo ? (
                     <img src={rest.logo} alt="" />
                   ) : (
@@ -135,6 +138,15 @@ export function RestaurantDirectoryModal({
     () => filterRestaurants(restaurants, query, false),
     [restaurants, query]
   );
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -241,7 +253,7 @@ export function RestaurantDirectoryModal({
 
                   <div className="restaurant-directory-body">
                     <div className="restaurant-directory-title-row">
-                      <div className="restaurant-directory-logo">
+                      <div className={`restaurant-directory-logo ${rest.logo ? 'has-logo' : ''}`}>
                         {rest.logo ? (
                           <img src={rest.logo} alt={rest.name} />
                         ) : (

@@ -31,7 +31,12 @@ export function TopNavbar({
 }: TopNavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [logoError, setLogoError] = useState(false);
   const telHref = buildTelHref(settings.phone);
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [settings.logo]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -41,15 +46,20 @@ export function TopNavbar({
   }, []);
 
   const openStatus = getRestaurantOpenStatus(settings, new Date(nowMs));
+  const hasLogo = Boolean(settings.logo && !logoError);
 
   return (
     <header className="topbar">
       <div className="topbar-inner">
         <div className="brand-group">
           <a href="#inicio" className="brand">
-            <div className="logo-badge">
-              {settings.logo ? (
-                <img src={settings.logo} alt={settings.name} />
+            <div className={`logo-badge ${hasLogo ? 'has-logo' : ''}`}>
+              {hasLogo ? (
+                <img
+                  src={settings.logo}
+                  alt={settings.name}
+                  onError={() => setLogoError(true)}
+                />
               ) : (
                 <span>{settings.name.slice(0, 1).toUpperCase() || 'R'}</span>
               )}

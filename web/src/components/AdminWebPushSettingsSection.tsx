@@ -3,6 +3,7 @@ import {
   BellOff,
   BellRing,
   CheckCircle2,
+  Clock,
   Mic,
   RefreshCw,
   ShieldAlert,
@@ -13,7 +14,10 @@ import {
 } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import {
+  DEFAULT_PENDING_REMINDER_SECONDS,
+  PENDING_REMINDER_INTERVAL_OPTIONS,
   formatVoiceVolumePercent,
+  normalizePendingReminderSeconds,
   normalizeVoiceVolume
 } from '../utils/voiceAlert';
 import {
@@ -30,6 +34,8 @@ interface AdminWebPushSettingsSectionProps {
   voiceAlertEnabled?: boolean;
   voiceAlertVolume?: number;
   voiceSupported?: boolean;
+  pendingReminderEnabled?: boolean;
+  pendingReminderSeconds?: number;
   pushPermission: WebPushPermissionState;
   swSnapshot: ServiceWorkerStatusSnapshot;
   isBusy?: boolean;
@@ -38,6 +44,9 @@ interface AdminWebPushSettingsSectionProps {
   onToggleVoiceAlert?: () => void | Promise<void>;
   onChangeVoiceAlertVolume?: (nextVolume: number) => void;
   onTestVoiceAlertVolume?: () => void | Promise<void>;
+  onTogglePendingReminder?: () => void | Promise<void>;
+  onChangePendingReminderSeconds?: (seconds: number) => void;
+  onTestPendingReminder?: () => void | Promise<void>;
   onRequestPermission: () => void | Promise<void>;
   onRefreshServiceWorker: () => void | Promise<void>;
   onTestPushNotification: () => void | Promise<void>;
@@ -63,6 +72,8 @@ export function AdminWebPushSettingsSection({
   voiceAlertEnabled = false,
   voiceAlertVolume = 1,
   voiceSupported = true,
+  pendingReminderEnabled = true,
+  pendingReminderSeconds = DEFAULT_PENDING_REMINDER_SECONDS,
   pushPermission,
   swSnapshot,
   isBusy = false,
@@ -71,6 +82,9 @@ export function AdminWebPushSettingsSection({
   onToggleVoiceAlert,
   onChangeVoiceAlertVolume,
   onTestVoiceAlertVolume,
+  onTogglePendingReminder,
+  onChangePendingReminderSeconds,
+  onTestPendingReminder,
   onRequestPermission,
   onRefreshServiceWorker,
   onTestPushNotification,
@@ -79,6 +93,7 @@ export function AdminWebPushSettingsSection({
   const normalizedVolume = normalizeVoiceVolume(voiceAlertVolume);
   const volumePercent = formatVoiceVolumePercent(normalizedVolume);
   const isVoiceMuted = !voiceAlertEnabled || normalizedVolume <= 0;
+  const normalizedReminderSeconds = normalizePendingReminderSeconds(pendingReminderSeconds);
   const summary = describePushConfigurationSummary(swSnapshot, pushPermission, webPushEnabled);
   const backgroundReady = canReceiveBackgroundPush(
     pushPermission,
@@ -299,6 +314,75 @@ export function AdminWebPushSettingsSection({
                 </button>
               )}
             </div>
+          </div>
+        )}
+
+        {onTogglePendingReminder && (
+          <div className="push-reminder-block" data-testid="pending-reminder-settings">
+            <label
+              htmlFor="settings-pending-reminder-toggle"
+              className="push-settings-switch-row"
+            >
+              <div className="push-settings-switch-copy">
+                <strong>
+                  <Clock size={15} style={{ verticalAlign: 'text-bottom', marginRight: '6px' }} />
+                  Avisar cuando faltan pedidos por confirmar
+                </strong>
+                <span>
+                  {pendingReminderEnabled
+                    ? `Activo: recuerda cada ${
+                        normalizedReminderSeconds >= 60
+                          ? `${Math.round(normalizedReminderSeconds / 60)} min`
+                          : `${normalizedReminderSeconds}s`
+                      } con aviso visual, timbre, voz y push en segundo plano si quedan pedidos en estado Pendiente.`
+                    : 'Desactivado: solo se avisará una vez cuando llegue un pedido nuevo.'}
+                </span>
+              </div>
+
+              <span className="push-toggle-control">
+                <input
+                  id="settings-pending-reminder-toggle"
+                  type="checkbox"
+                  checked={pendingReminderEnabled}
+                  disabled={isBusy}
+                  onChange={() => void onTogglePendingReminder()}
+                />
+                <span className="push-toggle-track" aria-hidden="true">
+                  <span className="push-toggle-thumb" />
+                </span>
+              </span>
+            </label>
+
+            {pendingReminderEnabled && onChangePendingReminderSeconds && (
+              <div className="push-reminder-interval-row">
+                <span className="push-reminder-interval-label">Frecuencia del aviso:</span>
+                <div className="push-reminder-interval-pills">
+                  {PENDING_REMINDER_INTERVAL_OPTIONS.map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      className={`chip ${normalizedReminderSeconds === sec ? 'active' : ''}`}
+                      disabled={isBusy}
+                      onClick={() => onChangePendingReminderSeconds(sec)}
+                    >
+                      {sec >= 60 ? `${sec / 60} min` : `${sec} seg`}
+                    </button>
+                  ))}
+                </div>
+                {onTestPendingReminder && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={isBusy}
+                    onClick={() => void onTestPendingReminder()}
+                    data-testid="test-pending-reminder-btn"
+                  >
+                    <BellRing size={14} />
+                    Probar recordatorio
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

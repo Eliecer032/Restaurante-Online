@@ -1,6 +1,11 @@
 import { ImagePlus, Trash2, Upload } from 'lucide-react';
 import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { isUploadedDataImage, processDishImageFile } from '../utils/imageUpload';
+import {
+  formatImageSizeLabel,
+  isUploadedDataImage,
+  processDishImageFile,
+  processLogoImageFile
+} from '../utils/imageUpload';
 
 interface ImageUploadFieldProps {
   label: string;
@@ -10,10 +15,13 @@ interface ImageUploadFieldProps {
   placeholder?: string;
   previewShape?: 'square' | 'circle';
   preserveTransparency?: boolean;
+  isLogo?: boolean;
   maxDimension?: number;
   emptyLabel?: string;
   hintText?: string;
   fallbackText?: string;
+  uploadLabel?: string;
+  hideUrlInput?: boolean;
 }
 
 export function ImageUploadField({
@@ -21,13 +29,16 @@ export function ImageUploadField({
   value,
   onChange,
   inputId = 'dish-image-url',
-  placeholder = 'https://... (o sube una foto arriba)',
+  placeholder = 'https://... (o sube una imagen desde tu dispositivo)',
   previewShape = 'square',
   preserveTransparency = false,
+  isLogo = false,
   maxDimension = 800,
   emptyLabel = 'Sin foto',
   hintText,
-  fallbackText
+  fallbackText,
+  uploadLabel,
+  hideUrlInput = false
 }: ImageUploadFieldProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -36,15 +47,22 @@ export function ImageUploadField({
 
   const hasUploadedData = isUploadedDataImage(value);
   const hasImage = Boolean(value.trim());
+  const sizeLabel = formatImageSizeLabel(value);
+  const logoMode = isLogo || previewShape === 'circle';
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
     setError(null);
     setIsProcessing(true);
     try {
-      const dataUrl = await processDishImageFile(file, maxDimension, 0.82, {
-        preserveTransparency
-      });
+      const dataUrl =
+        logoMode || preserveTransparency
+          ? await processLogoImageFile(file, {
+              maxDimension: Math.min(maxDimension, 512)
+            })
+          : await processDishImageFile(file, maxDimension, 0.82, {
+              preserveTransparency
+            });
       onChange(dataUrl);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cargar la imagen.');
@@ -66,6 +84,14 @@ export function ImageUploadField({
     void handleFile(file);
   };
 
+  const defaultUploadText = logoMode
+    ? hasImage
+      ? 'Cambiar logotipo'
+      : 'Subir desde dispositivo'
+    : hasImage
+    ? 'Cambiar foto'
+    : 'Subir desde dispositivo';
+
   return (
     <div className="field image-upload-field">
       <label htmlFor={inputId}>{label}</label>
@@ -80,7 +106,9 @@ export function ImageUploadField({
         onDrop={handleDrop}
       >
         <div
-          className={`image-upload-preview ${previewShape === 'circle' ? 'is-circle' : ''}`}
+          className={`image-upload-preview ${
+            previewShape === 'circle' ? 'is-circle' : ''
+          } ${logoMode && hasImage ? 'is-logo-preview' : ''}`}
         >
           {hasImage ? (
             <img src={value} alt={`Vista previa de ${label}`} />
@@ -100,7 +128,7 @@ export function ImageUploadField({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
             onChange={handleFileChange}
             style={{ display: 'none' }}
           />
@@ -113,11 +141,7 @@ export function ImageUploadField({
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload size={14} />
-              {isProcessing
-                ? 'Procesando...'
-                : hasImage
-                ? 'Cambiar foto'
-                : 'Subir de galería'}
+              {isProcessing ? 'Optimizando...' : uploadLabel || defaultUploadText}
             </button>
 
             {hasImage && (
@@ -137,32 +161,36 @@ export function ImageUploadField({
 
           <span className="image-upload-hint">
             {hasUploadedData
-              ? 'Imagen cargada desde tu dispositivo (lista para sincronizar)'
+              ? `Archivo cargado desde tu dispositivo${sizeLabel ? ` (${sizeLabel})` : ''}.`
               : hintText ||
-                'Sube una imagen JPG, PNG o WebP desde tu dispositivo o arrástrala aquí.'}
+                'Selecciona un archivo PNG, JPG, WebP o SVG desde tu celular o computador, o arrástralo aquí.'}
           </span>
 
           {hasUploadedData && (
-            <span className="image-upload-badge">Foto lista para guardar</span>
+            <span className="image-upload-badge">
+              {logoMode ? 'Logotipo optimizado · listo para guardar' : 'Foto lista para guardar'}
+            </span>
           )}
         </div>
       </div>
 
       {error && <span className="image-upload-error">{error}</span>}
 
-      <input
-        id={inputId}
-        value={hasUploadedData ? '' : value}
-        onChange={(e) => {
-          setError(null);
-          onChange(e.target.value);
-        }}
-        placeholder={
-          hasUploadedData
-            ? 'O pega una URL externa para reemplazar la foto subida'
-            : placeholder
-        }
-      />
+      {!hideUrlInput && (
+        <input
+          id={inputId}
+          value={hasUploadedData ? '' : value}
+          onChange={(e) => {
+            setError(null);
+            onChange(e.target.value);
+          }}
+          placeholder={
+            hasUploadedData
+              ? 'O pega una URL externa para reemplazar la imagen subida'
+              : placeholder
+          }
+        />
+      )}
     </div>
   );
 }

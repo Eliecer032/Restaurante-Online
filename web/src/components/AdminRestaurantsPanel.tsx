@@ -3,6 +3,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  ImagePlus,
   KeyRound,
   Link2,
   MapPin,
@@ -19,7 +20,8 @@ import {
   deleteRestaurantProfile,
   fetchRestaurantAdminPin,
   toggleRestaurantActive,
-  updateRestaurantAdminPin
+  updateRestaurantAdminPin,
+  updateRestaurantLogo
 } from '../services/firestoreService';
 import type { RestaurantProfile } from '../types/models';
 import {
@@ -66,6 +68,8 @@ export function AdminRestaurantsPanel({
   const [visiblePinIds, setVisiblePinIds] = useState<Record<string, boolean>>({});
   const [editingPinId, setEditingPinId] = useState<string | null>(null);
   const [editingPinValue, setEditingPinValue] = useState('');
+  const [editingLogoId, setEditingLogoId] = useState<string | null>(null);
+  const [editingLogoValue, setEditingLogoValue] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -181,6 +185,26 @@ export function AdminRestaurantsPanel({
     }
   };
 
+  const handleSaveLogo = async (restaurant: RestaurantProfile) => {
+    setBusyId(restaurant.id);
+    try {
+      await updateRestaurantLogo(restaurant.id, editingLogoValue);
+      setEditingLogoId(null);
+      setEditingLogoValue('');
+      onNotify(
+        editingLogoValue.trim()
+          ? `Logotipo actualizado para "${restaurant.name}"`
+          : `Logotipo eliminado de "${restaurant.name}"`
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'No se pudo actualizar el logotipo'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div className="multi-admin-grid" data-testid="admin-restaurants-panel">
       <div className="stats-grid">
@@ -243,7 +267,9 @@ export function AdminRestaurantsPanel({
                 >
                   <div className="multi-restaurant-card-head">
                     <div className="multi-restaurant-brand">
-                      <div className="restaurant-directory-logo">
+                      <div
+                        className={`restaurant-directory-logo ${rest.logo ? 'has-logo' : ''}`}
+                      >
                         {rest.logo ? (
                           <img src={rest.logo} alt={rest.name} />
                         ) : (
@@ -370,6 +396,43 @@ export function AdminRestaurantsPanel({
                     </div>
                   </div>
 
+                  {editingLogoId === rest.id && (
+                    <div className="multi-logo-editor">
+                      <ImageUploadField
+                        label={`Logotipo de ${rest.name}`}
+                        inputId={`edit-rest-logo-${rest.id}`}
+                        value={editingLogoValue}
+                        onChange={setEditingLogoValue}
+                        previewShape="circle"
+                        preserveTransparency
+                        isLogo
+                        maxDimension={512}
+                        fallbackText={rest.name.slice(0, 1).toUpperCase() || 'R'}
+                      />
+                      <div className="multi-logo-editor-actions">
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => {
+                            setEditingLogoId(null);
+                            setEditingLogoValue('');
+                          }}
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-emerald btn-sm"
+                          disabled={isBusy}
+                          onClick={() => void handleSaveLogo(rest)}
+                        >
+                          <Save size={13} />
+                          Guardar logo
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="multi-restaurant-actions">
                     {onManageRestaurant && (
                       <button
@@ -381,6 +444,23 @@ export function AdminRestaurantsPanel({
                         <span>Gestionar panel</span>
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => {
+                        if (editingLogoId === rest.id) {
+                          setEditingLogoId(null);
+                          setEditingLogoValue('');
+                        } else {
+                          setEditingLogoId(rest.id);
+                          setEditingLogoValue(rest.logo || '');
+                        }
+                      }}
+                    >
+                      <ImagePlus size={14} />
+                      <span>{rest.logo ? 'Cambiar logo' : 'Subir logo'}</span>
+                    </button>
 
                     <button
                       type="button"
@@ -625,8 +705,10 @@ export function AdminRestaurantsPanel({
               onChange={setLogo}
               previewShape="circle"
               preserveTransparency
+              isLogo
               maxDimension={512}
               fallbackText={name.slice(0, 1).toUpperCase() || 'R'}
+              uploadLabel="Subir logotipo del dispositivo"
             />
 
             <ImageUploadField

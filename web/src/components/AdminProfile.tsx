@@ -3,12 +3,14 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Image as ImageIcon,
   KeyRound,
   LifeBuoy,
   Link2,
   Mail,
   MapPin,
   Phone,
+  Save,
   ShieldCheck,
   Store,
   UserCheck
@@ -17,9 +19,11 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   fetchRestaurantAdminPin,
   saveSettings,
-  updateRestaurantAdminPin
+  updateRestaurantAdminPin,
+  updateRestaurantLogo
 } from '../services/firestoreService';
 import type { RestaurantSettings } from '../types/models';
+import { ImageUploadField } from './ImageUploadField';
 import {
   buildRestaurantAdminLoginUrl,
   buildRestaurantShareUrl,
@@ -88,6 +92,8 @@ export function AdminProfile({
   const [accountPhone, setAccountPhone] = useState(settings.phone);
   const [accountWhatsapp, setAccountWhatsapp] = useState(settings.whatsapp);
   const [accountAddress, setAccountAddress] = useState(settings.address);
+  const [logoDraft, setLogoDraft] = useState(settings.logo);
+  const [savingLogo, setSavingLogo] = useState(false);
   const [savingAccount, setSavingAccount] = useState(false);
 
   // Password change state
@@ -107,13 +113,15 @@ export function AdminProfile({
     setAccountPhone(settings.phone);
     setAccountWhatsapp(settings.whatsapp);
     setAccountAddress(settings.address);
+    setLogoDraft(settings.logo);
   }, [
     cleanRestaurantId,
     settings.name,
     settings.email,
     settings.phone,
     settings.whatsapp,
-    settings.address
+    settings.address,
+    settings.logo
   ]);
 
   useEffect(() => {
@@ -229,7 +237,10 @@ export function AdminProfile({
       <section className="modal-card admin-profile-hero-card" aria-labelledby="admin-profile-title">
         <div className="admin-profile-hero-top">
           <div className="admin-profile-identity">
-            <div className="admin-profile-avatar" aria-hidden="true">
+            <div
+              className={`admin-profile-avatar ${settings.logo ? 'has-logo' : ''}`}
+              aria-hidden="true"
+            >
               {settings.logo ? (
                 <img src={settings.logo} alt="" />
               ) : (
@@ -361,6 +372,80 @@ export function AdminProfile({
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Tarjeta dedicada para subir el logotipo del restaurante desde el dispositivo */}
+      <section
+        className="modal-card admin-profile-card admin-profile-logo-card"
+        aria-labelledby="admin-profile-logo-title"
+        data-testid="admin-profile-logo-section"
+      >
+        <div className="admin-profile-card-head">
+          <div className="admin-profile-card-icon" aria-hidden="true">
+            <ImageIcon size={18} />
+          </div>
+          <div>
+            <span className="eyebrow">Identidad visual del local</span>
+            <h3 id="admin-profile-logo-title">Logotipo de {settings.name}</h3>
+          </div>
+        </div>
+
+        <p className="admin-profile-security-copy">
+          Sube el logotipo desde tu celular o computador (PNG transparente, JPG, WebP o SVG). Se
+          mostrará en la barra superior, portada, directorio de restaurantes y tickets impresos.
+        </p>
+
+        <div className="admin-profile-logo-form">
+          <ImageUploadField
+            label="Archivo de logotipo desde tu dispositivo"
+            inputId="profile-restaurant-logo-url"
+            value={logoDraft}
+            onChange={setLogoDraft}
+            previewShape="circle"
+            preserveTransparency
+            isLogo
+            maxDimension={512}
+            fallbackText={initialLetter}
+            uploadLabel={logoDraft.trim() ? 'Cambiar logotipo' : 'Subir logotipo del dispositivo'}
+            placeholder="https://... (o sube tu logo desde tu dispositivo)"
+          />
+
+          <div className="admin-profile-card-actions">
+            {logoDraft !== settings.logo && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setLogoDraft(settings.logo)}
+              >
+                Deshacer cambio
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-emerald"
+              disabled={savingLogo || logoDraft === settings.logo}
+              data-testid="save-restaurant-logo-btn"
+              onClick={async () => {
+                setSavingLogo(true);
+                try {
+                  await updateRestaurantLogo(cleanRestaurantId, logoDraft);
+                  onNotify(
+                    logoDraft.trim()
+                      ? `Logotipo de "${settings.name}" actualizado en toda la web`
+                      : `Logotipo de "${settings.name}" eliminado`
+                  );
+                } catch {
+                  onNotify('No se pudo guardar el logotipo. Intenta con una imagen más liviana.');
+                } finally {
+                  setSavingLogo(false);
+                }
+              }}
+            >
+              <Save size={15} />
+              {savingLogo ? 'Guardando logotipo...' : 'Guardar logotipo'}
+            </button>
           </div>
         </div>
       </section>

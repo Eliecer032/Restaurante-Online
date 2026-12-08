@@ -9,7 +9,7 @@ import {
   Utensils,
   X
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Category, FirestoreSyncState, Product } from '../types/models';
 import { getProductStockStatus, normalizeStock } from '../utils/productStock';
 import { formatMoney } from '../utils/whatsapp';
@@ -38,6 +38,16 @@ export function MenuSection({
   const [searchQuery, setSearchQuery] = useState('');
   const [detailDish, setDetailDish] = useState<Product | null>(null);
   const [detailQty, setDetailQty] = useState(1);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!detailDish) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDetailDish(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [detailDish]);
 
   const categoryMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -205,8 +215,15 @@ export function MenuSection({
                     setDetailQty(1);
                   }}
                 >
-                  {product.image ? (
-                    <img src={product.image} alt={product.name} loading="lazy" />
+                  {product.image && !brokenImages[product.image] ? (
+                    <img
+                      src={product.image}
+                      alt={product.name}
+                      loading="lazy"
+                      onError={() =>
+                        setBrokenImages((prev) => ({ ...prev, [product.image]: true }))
+                      }
+                    />
                   ) : (
                     <div className="dish-placeholder">
                       <Utensils size={30} />
@@ -302,10 +319,13 @@ export function MenuSection({
               </button>
             </div>
 
-            {detailDish.image && (
+            {detailDish.image && !brokenImages[detailDish.image] && (
               <img
                 src={detailDish.image}
                 alt={detailDish.name}
+                onError={() =>
+                  setBrokenImages((prev) => ({ ...prev, [detailDish.image]: true }))
+                }
                 style={{
                   width: '100%',
                   height: '220px',

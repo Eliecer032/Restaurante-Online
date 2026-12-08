@@ -396,6 +396,46 @@ export async function updateRestaurantProfile(profile: RestaurantProfile): Promi
   }
 }
 
+export async function updateRestaurantLogo(
+  restaurantId: string,
+  nextLogo: string
+): Promise<void> {
+  const cleanId = normalizeRestaurantId(restaurantId);
+  const cleanLogo = nextLogo.trim();
+  const keys = getScopedStorageKeys(cleanId);
+  const currentSettings = getScopedInitialState(cleanId).settings();
+  const updatedSettings: RestaurantSettings = {
+    ...currentSettings,
+    logo: cleanLogo
+  };
+  saveLocalData(keys.settings, updatedSettings);
+
+  const existingList = loadLocalRestaurants();
+  const target = existingList.find((r) => normalizeRestaurantId(r.id) === cleanId);
+  if (target) {
+    const updatedProfile: RestaurantProfile = {
+      ...target,
+      logo: cleanLogo
+    };
+    saveLocalRestaurants([
+      ...existingList.filter((r) => normalizeRestaurantId(r.id) !== cleanId),
+      updatedProfile
+    ]);
+  }
+
+  const db = getFirestoreDb();
+  if (db) {
+    await Promise.all([
+      setDoc(doc(db, 'restaurants', cleanId), { logo: cleanLogo }, { merge: true }),
+      setDoc(
+        scopedDoc(db, cleanId, 'settings', 'general'),
+        { logo: cleanLogo },
+        { merge: true }
+      )
+    ]);
+  }
+}
+
 export async function toggleRestaurantActive(
   restaurantId: string,
   active: boolean

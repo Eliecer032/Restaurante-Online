@@ -1,4 +1,5 @@
 import { Copy, Printer, X } from 'lucide-react';
+import { useEffect } from 'react';
 import { ORDER_STATUS_META, type Order, type RestaurantSettings } from '../types/models';
 import { buildPlainTextTicket, formatTicketDateTime } from '../utils/orderTicket';
 import { formatMoney } from '../utils/whatsapp';
@@ -22,6 +23,15 @@ export function OrderTicketModal({
   onClose,
   onNotify
 }: OrderTicketModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open || orders.length === 0) return null;
 
   const order = orders.find((o) => o.id === selectedOrderId) ?? orders[0];
@@ -77,6 +87,11 @@ export function OrderTicketModal({
 
         <div className="printable-ticket ticket-paper" aria-label={`Ticket del pedido ${order.code}`}>
           <div className="ticket-header">
+            {settings.logo && (
+              <div className="ticket-logo-wrap">
+                <img src={settings.logo} alt={`Logo ${restaurantName}`} />
+              </div>
+            )}
             <h4 className="ticket-restaurant-name">{restaurantName}</h4>
             {settings.tagline.trim() && (
               <p className="ticket-meta">{settings.tagline}</p>
